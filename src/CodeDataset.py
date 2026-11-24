@@ -1,9 +1,6 @@
 import pandas as pd
 from torch.utils.data import Dataset
 
-from transformers import AutoTokenizer
-
-
 class CodeDebugDataset(Dataset):
     def __init__(self, data_file, tokenizer, max_length=2048):
         # columns: 'code', 'question', 'explanation'
