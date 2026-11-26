@@ -14,7 +14,6 @@ from datasets import Dataset as HFDataset
 from trl import SFTConfig, SFTTrainer
 
 from model import model, tokenizer
-from CodeDataset import CodeDebugDataset
 
 DEBUG_MODE = True
 
