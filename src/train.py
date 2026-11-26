@@ -1,35 +1,111 @@
+"""
+Prepare debugging examples and train the LoRA language-model adapter.
+
+The script supports a CPU smoke-test mode and a GPU production mode. Data
+splitting, Hugging Face dataset preparation, training, and adapter saving are
+performed when the module is executed.
+"""
+
+from pathlib import Path
 import pandas as pd
+import torch
 from sklearn.model_selection import train_test_split
+from datasets import Dataset as HFDataset
 from trl import SFTConfig, SFTTrainer
 
 from model import model, tokenizer
 from CodeDataset import CodeDebugDataset
 
-# --- 1. Split your data into train/test ---
-df = pd.read_parquet("debug_explain_pairs.parquet")
-train_df, test_df = train_test_split(df, test_size=0.1, random_state=42)
-train_df.to_parquet("train_split.parquet")
-test_df.to_parquet("test_split.parquet")
+DEBUG_MODE = True
 
-train_dataset = CodeDebugDataset("train_split.parquet", tokenizer)
-test_dataset = CodeDebugDataset("test_split.parquet", tokenizer)
+SRC_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = SRC_DIR.parent
 
-# --- 2. Training config ---
+possible_paths = [
+    SRC_DIR / "debug_explain_pairs_combined.parquet",
+    PROJECT_ROOT / "debug_explain_pairs_combined.parquet",
+    PROJECT_ROOT / "data" / "debug_explain_pairs_combined.parquet",
+    ]
+
+data_path = next((p for p in possible_paths if p.exists()), None)
+if data_path is None:
+    raise FileNotFoundError(
+        f"Could not find 'debug_explain_pairs_combined.parquet'. Looked in:\n"
+        + "\n".join(str(p) for p in possible_paths)
+    )
+
+df = pd.read_parquet(data_path)
+
+if DEBUG_MODE:
+    df = df.sample(n=15000, random_state=42).reset_index(drop=True)
+    print(f"[DEBUG_MODE] Using only {len(df)} rows for a smoke test")
+
+train_df, test_df = train_test_split(df, test_size=0.2 if DEBUG_MODE else 0.1, random_state=42)
+
+train_split_path = PROJECT_ROOT / "train_split.parquet"
+test_split_path = PROJECT_ROOT / "test_split.parquet"
+train_df.to_parquet(train_split_path)
+test_df.to_parquet(test_split_path)
+
+MAX_LENGTH = 2048
+
+
+def to_hf_dataset(torch_dataset_path, tokenizer, max_length):
+    """Convert a Parquet split into a tokenized Hugging Face dataset.
+
+    Args:
+        torch_dataset_path: Path to the train or test Parquet split.
+        tokenizer: Hugging Face tokenizer used to encode prompts and answers.
+        max_length: Maximum number of tokens in each encoded example.
+
+    Returns:
+        A Hugging Face ``Dataset`` with masked labels for prompt tokens.
+    """
+    raw = HFDataset.from_parquet(str(torch_dataset_path))
+
+    def tokenize_fn(batch):
+        """Tokenize a batched set of code debugging examples."""
+        full_texts = []
+        prompt_lens = []
+        for code, question, explanation in zip(batch["code"], batch["question"], batch["explanation"]):
+            prompt = f"### Code:\n{code}\n\n### Question:\n{question}\n\n### Answer:\n"
+            completion = explanation
+            full_texts.append(prompt + completion + tokenizer.eos_token)
+            prompt_lens.append(len(tokenizer(prompt, truncation=True, max_length=max_length)["input_ids"]))
+
+        encoded = tokenizer(full_texts, truncation=True, max_length=max_length, padding="max_length")
+        labels = [ids.copy() for ids in encoded["input_ids"]]
+        for lbl, plen in zip(labels, prompt_lens):
+            for i in range(min(plen, len(lbl))):
+                lbl[i] = -100
+        encoded["labels"] = labels
+        return encoded
+
+    return raw.map(tokenize_fn, batched=True, batch_size=100, remove_columns=raw.column_names)
+
+train_dataset = to_hf_dataset(train_split_path, tokenizer, max_length=MAX_LENGTH)
+test_dataset = to_hf_dataset(test_split_path, tokenizer, max_length=MAX_LENGTH)
+
+use_cuda = not DEBUG_MODE and torch.cuda.is_available()
+
 training_args = SFTConfig(
-    output_dir="./checkpoints",
-    num_train_epochs=3,                 # start lower than 25 — LLM fine-tunes overfit fast
-    per_device_train_batch_size=1,       # 8GB VRAM is tight; raise only if it fits
-    gradient_accumulation_steps=8,       # simulates a bigger batch without more VRAM
-    learning_rate=2e-4,                  # LoRA typically uses a higher LR than full fine-tuning
-    logging_steps=10,
+    output_dir=str(PROJECT_ROOT / "checkpoints"),
+    num_train_epochs=1 if DEBUG_MODE else 3,
+    per_device_train_batch_size=1,
+    gradient_accumulation_steps=1 if DEBUG_MODE else 8,
+    learning_rate=2e-4,
+    logging_steps=1 if DEBUG_MODE else 10,
     eval_strategy="epoch",
-    save_strategy="epoch",
+    save_strategy="no" if DEBUG_MODE else "epoch",
     save_total_limit=2,
-    bf16=True,                           # falls back fine if unsupported; try fp16=True instead if it errors
+    max_length=MAX_LENGTH,
+    bf16=False,
+    fp16=False,
+    use_cpu=DEBUG_MODE,
+    dataloader_pin_memory=use_cuda,
     report_to="none",
 )
 
-# --- 3. Trainer ---
 trainer = SFTTrainer(
     model=model,
     args=training_args,
@@ -38,9 +114,18 @@ trainer = SFTTrainer(
     processing_class=tokenizer,
 )
 
+if use_cuda:
+    for param in trainer.model.parameters():
+        if param.dtype == torch.bfloat16:
+            param.data = param.data.to(torch.float32 if param.requires_grad else torch.float16)
+
 trainer.train()
 
-# --- 4. Save only the small LoRA adapter ---
-model.save_pretrained("./final_adapter")
-tokenizer.save_pretrained("./final_adapter")
-print("Saved LoRA adapter to ./final_adapter")
+if not DEBUG_MODE:
+    print("Saving")
+    adapter_dir = str(PROJECT_ROOT / "final_adapter")
+    model.save_pretrained(adapter_dir)
+    tokenizer.save_pretrained(adapter_dir)
+    print(f"Saved LoRA adapter to {adapter_dir}")
+else:
+    print("[DEBUG_MODE] Skipping adapter save — this was a smoke test, not a real run")
