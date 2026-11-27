@@ -9,10 +9,10 @@ performed when the module is executed.
 from pathlib import Path
 import pandas as pd
 import torch
+import os
 from sklearn.model_selection import train_test_split
 from datasets import Dataset as HFDataset
 from trl import SFTConfig, SFTTrainer
-
 from model import model, tokenizer
 
 DEBUG_MODE = True
