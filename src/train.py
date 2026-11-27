@@ -118,7 +118,26 @@ if use_cuda:
         if param.dtype == torch.bfloat16:
             param.data = param.data.to(torch.float32 if param.requires_grad else torch.float16)
 
-trainer.train()
+checkpoints_dir = Path(training_args.output_dir)
+existing_checkpoints = sorted(
+    checkpoints_dir.glob("checkpoint-*"),
+    key=lambda p: int(p.name.split("-")[-1])
+) if checkpoints_dir.exists() else []
+
+resume_path = None
+if existing_checkpoints:
+    latest = existing_checkpoints[-1]
+    print(f"\nFound existing checkpoint: {latest.name}")
+    answer = input("Resume training from this checkpoint? [y/N]: ").strip().lower()
+    if answer == "y":
+        resume_path = str(latest)
+        print(f"Resuming from {resume_path}\n")
+    else:
+        print("Starting.\n")
+else:
+    print("\nNo existing checkpoints found. Starting fresh.\n")
+
+trainer.train(resume_from_checkpoint=resume_path)
 
 if not DEBUG_MODE:
     print("Saving")
