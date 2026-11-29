@@ -20,6 +20,19 @@ DEBUG_MODE = True
 SRC_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = SRC_DIR.parent
 
+try:
+    response = requests.get("http://100.83.36.127:5000/health", timeout=3)
+    MLFLOW_CONNECTION = (response.status_code == 200)
+except Exception:
+    MLFLOW_CONNECTION = False
+
+if MLFLOW_CONNECTION:
+    os.environ["MLFLOW_TRACKING_URI"] = "http://100.83.36.127:5000"
+    os.environ["MLFLOW_EXPERIMENT_NAME"] = "code-debug-finetune"
+    print("MLflow reachable — logging to MLflow")
+else:
+    print("MLflow not reachable — falling back to no logging")
+
 possible_paths = [
     SRC_DIR / "debug_explain_pairs_combined.parquet",
     PROJECT_ROOT / "debug_explain_pairs_combined.parquet",
@@ -87,24 +100,44 @@ test_dataset = to_hf_dataset(test_split_path, tokenizer, max_length=MAX_LENGTH)
 
 use_cuda = not DEBUG_MODE and torch.cuda.is_available()
 
-training_args = SFTConfig(
-    output_dir=str(PROJECT_ROOT / "checkpoints"),
-    num_train_epochs=1 if DEBUG_MODE else 3,
-    per_device_train_batch_size=1,
-    gradient_accumulation_steps=1 if DEBUG_MODE else 8,
-    learning_rate=1e-4,
-    max_grad_norm=1.0,
-    logging_steps=1 if DEBUG_MODE else 10,
-    eval_strategy="epoch",
-    save_strategy="no" if DEBUG_MODE else "epoch",
-    save_total_limit=2,
-    max_length=MAX_LENGTH,
-    bf16=False,
-    fp16=False,
-    use_cpu=DEBUG_MODE,
-    dataloader_pin_memory=use_cuda,
-    report_to="none",
-)
+if MLFLOW_CONNECTION:
+    training_args = SFTConfig(
+        output_dir=str(PROJECT_ROOT / "checkpoints"),
+        num_train_epochs=1 if DEBUG_MODE else 3,
+        per_device_train_batch_size=1,
+        gradient_accumulation_steps=1 if DEBUG_MODE else 8,
+        learning_rate=1e-4,
+        max_grad_norm=1.0,
+        logging_steps=1 if DEBUG_MODE else 10,
+        eval_strategy="epoch",
+        save_strategy="no" if DEBUG_MODE else "epoch",
+        save_total_limit=2,
+        max_length=MAX_LENGTH,
+        bf16=False,
+        fp16=False,
+        use_cpu=DEBUG_MODE,
+        dataloader_pin_memory=use_cuda,
+        report_to="mlflow",
+    )
+else:
+    training_args = SFTConfig(
+        output_dir=str(PROJECT_ROOT / "checkpoints"),
+        num_train_epochs=1 if DEBUG_MODE else 3,
+        per_device_train_batch_size=1,
+        gradient_accumulation_steps=1 if DEBUG_MODE else 8,
+        learning_rate=1e-4,
+        max_grad_norm=1.0,
+        logging_steps=1 if DEBUG_MODE else 10,
+        eval_strategy="epoch",
+        save_strategy="no" if DEBUG_MODE else "epoch",
+        save_total_limit=2,
+        max_length=MAX_LENGTH,
+        bf16=False,
+        fp16=False,
+        use_cpu=DEBUG_MODE,
+        dataloader_pin_memory=use_cuda,
+        report_to="none",
+    )
 
 trainer = SFTTrainer(
     model=model,
