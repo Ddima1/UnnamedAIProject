@@ -10,6 +10,7 @@ from pathlib import Path
 import pandas as pd
 import torch
 import os
+import requests
 from sklearn.model_selection import train_test_split
 from datasets import Dataset as HFDataset
 from trl import SFTConfig, SFTTrainer
