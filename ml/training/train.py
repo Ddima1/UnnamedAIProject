@@ -11,15 +11,21 @@ import pandas as pd
 import torch
 import os
 import requests
+import sys
 from sklearn.model_selection import train_test_split
 from datasets import Dataset as HFDataset
 from trl import SFTConfig, SFTTrainer
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "models"))
 from model import model, tokenizer
 
 DEBUG_MODE = True
 
-SRC_DIR = Path(__file__).resolve().parent
-PROJECT_ROOT = SRC_DIR.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DATA_DIR = PROJECT_ROOT / "data"
+ARTIFACTS_DIR = PROJECT_ROOT / "artifacts"
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
 
 try:
     response = requests.get("http://100.83.36.127:5000/health", timeout=3)
@@ -35,10 +41,9 @@ else:
     print("MLflow not reachable — falling back to no logging")
 
 possible_paths = [
-    SRC_DIR / "debug_explain_pairs_combined.parquet",
+    DATA_DIR / "debug_explain_pairs_combined.parquet",
     PROJECT_ROOT / "debug_explain_pairs_combined.parquet",
-    PROJECT_ROOT / "data" / "debug_explain_pairs_combined.parquet",
-    ]
+]
 
 data_path = next((p for p in possible_paths if p.exists()), None)
 if data_path is None:
@@ -55,8 +60,8 @@ if DEBUG_MODE:
 
 train_df, test_df = train_test_split(df, test_size=0.2 if DEBUG_MODE else 0.1, random_state=42)
 
-train_split_path = PROJECT_ROOT / "train_split.parquet"
-test_split_path = PROJECT_ROOT / "test_split.parquet"
+train_split_path = DATA_DIR / "train_split.parquet"
+test_split_path = DATA_DIR / "test_split.parquet"
 train_df.to_parquet(train_split_path)
 test_df.to_parquet(test_split_path)
 
