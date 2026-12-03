@@ -108,7 +108,7 @@ use_cuda = not DEBUG_MODE and torch.cuda.is_available()
 
 if MLFLOW_CONNECTION:
     training_args = SFTConfig(
-        output_dir=str(PROJECT_ROOT / "checkpoints"),
+        output_dir=str(ARTIFACTS_DIR / "checkpoints"),
         num_train_epochs=1 if DEBUG_MODE else 3,
         per_device_train_batch_size=1,
         gradient_accumulation_steps=1 if DEBUG_MODE else 8,
@@ -127,7 +127,7 @@ if MLFLOW_CONNECTION:
     )
 else:
     training_args = SFTConfig(
-        output_dir=str(PROJECT_ROOT / "checkpoints"),
+        output_dir=str(ARTIFACTS_DIR / "checkpoints"),
         num_train_epochs=1 if DEBUG_MODE else 3,
         per_device_train_batch_size=1,
         gradient_accumulation_steps=1 if DEBUG_MODE else 8,
@@ -181,7 +181,7 @@ trainer.train(resume_from_checkpoint=resume_path)
 
 if not DEBUG_MODE:
     print("Saving")
-    adapter_dir = str(PROJECT_ROOT / "final_adapter")
+    adapter_dir = str(ARTIFACTS_DIR / "final_adapter")
     model.save_pretrained(adapter_dir)
     tokenizer.save_pretrained(adapter_dir)
     print(f"Saved LoRA adapter to {adapter_dir}")
