@@ -2,19 +2,27 @@
 
 The module selects CUDA-aware 4-bit QLoRA settings when a GPU is available,
 and falls back to standard CPU or float32 configuration otherwise.
+
+Training mode (default) attaches a fresh LoRA adapter. If the ADAPTER_PATH
+environment variable points at a saved checkpoint, the module instead loads
+that trained adapter for inference.
 """
 
+import os
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
-from peft import LoraConfig, get_peft_model
+from peft import PeftModel, LoraConfig, get_peft_model
 
-MODEL_NAME = "Qwen/Qwen2.5-Coder-3B-Instruct"
+BASE = "Qwen/Qwen2.5-Coder-3B-Instruct"
+
+ADAPTER_PATH = os.environ.get("ADAPTER_PATH")
+INFERENCE = ADAPTER_PATH is not None
 
 use_cuda = torch.cuda.is_available()
 device = "cuda" if use_cuda else "cpu"
-print(f"Using {device} device")
+print(f"Using {device} device" + (f" | inference adapter: {ADAPTER_PATH}" if INFERENCE else ""))
 
-tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
+tokenizer = AutoTokenizer.from_pretrained(BASE)
 if tokenizer.pad_token is None:
     tokenizer.pad_token = tokenizer.eos_token
 
@@ -30,22 +38,28 @@ if use_cuda:
         bnb_4bit_use_double_quant=True,
     )
     base_model = AutoModelForCausalLM.from_pretrained(
-        MODEL_NAME,
+        BASE,
         quantization_config=bnb_config,
         torch_dtype=compute_dtype,
         device_map="auto",
     )
-    base_model.activation_checkpointing_enable()
-    base_model.enable_input_require_grads()
-    base_model.config.use_cache = False
+    if not INFERENCE:
+        base_model.activation_checkpointing_enable()
+        base_model.enable_input_require_grads()
+        base_model.config.use_cache = False
+    else:
+        base_model.config.use_cache = True
 else:
     compute_dtype = torch.float32
     base_model = AutoModelForCausalLM.from_pretrained(
-        MODEL_NAME,
+        BASE,
         torch_dtype=compute_dtype,
         device_map="cpu",
     )
-    base_model.enable_input_require_grads()
+    if not INFERENCE:
+        base_model.enable_input_require_grads()
+    else:
+        base_model.config.use_cache = True
 
 lora_config = LoraConfig(
     r=16,
@@ -56,8 +70,13 @@ lora_config = LoraConfig(
     task_type="CAUSAL_LM",
 )
 
-model = get_peft_model(base_model, lora_config)
+if INFERENCE:
+    model = PeftModel.from_pretrained(base_model, ADAPTER_PATH)
+    model.eval()
+else:
+    model = get_peft_model(base_model, lora_config)
 
+# Strip any BFloat16 tensors (safe in both modes; only acts on pre-Ampere GPUs).
 for param in model.parameters():
     if param.dtype == torch.bfloat16:
         param.data = param.data.to(compute_dtype)
@@ -66,4 +85,5 @@ for buf in model.buffers():
     if buf.dtype == torch.bfloat16:
         buf.data = buf.data.to(compute_dtype)
 
-model.print_trainable_parameters()
+if not INFERENCE:
+    model.print_trainable_parameters()
