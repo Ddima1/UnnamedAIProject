@@ -1,6 +1,6 @@
 # Unnamed AI Project
 
-Unnamed AI Project (UAIP) is the project of Monica Di Maio (CS Cl. 2030, Purdue) and Nadia Salhadutin (ME Cl. 
+Unnamed AI Project (UAIP) is the project of Monica Di Maio (CS Cl. 2030, Purdue) and Nadia Salahutdin (ME Cl. 
 2030, Purdue). The purpose of this project is to create AI Modules that can run on local models (ie Qwen) to enhance the 
 capabilities to those of advance models without rate limits or data center prices and ecological impacts. 
 
