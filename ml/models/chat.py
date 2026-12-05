@@ -1,21 +1,27 @@
-import os
-os.environ["ADAPTER_PATH"] = r"C:\Users\vince\checkpoint-11368"
-
 import torch
-from model import model, tokenizer # runs model.py in inference mode
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+MODEL_PATH = r"C:\Users\vince\merged-camilla"
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
+dtype = torch.float16 if device == "cuda" else torch.float32
+
+tokenizer = AutoTokenizer.from_pretrained(MODEL_PATH)
+model = AutoModelForCausalLM.from_pretrained(MODEL_PATH, torch_dtype=dtype, device_map=device)
+model.eval()
 
 def ask(code, question="What is wrong with this code and why", max_new_tokens=256):
     prompt = f"### Code:\n{code}\n\n### Question:\n{question}\n\n### Answer:\n"
-    input = tokenizer(prompt, return_tensors="pt").to(device)
+    inputs = tokenizer(prompt, return_tensors="pt").to(device)
     with torch.no_grad():
         out = model.generate(
-            **input,
+            **inputs,
             max_new_tokens=max_new_tokens,
-            do_sample=True,
-            temperature=0.7,
+            do_sample=True,              # greedy: take the most-confident token, no random drift
+            repetition_penalty=1.3,       # penalize tokens it already used
+            no_repeat_ngram_size=3,
             pad_token_id=tokenizer.pad_token_id,
+            eos_token_id=tokenizer.eos_token_id,
         )
     return tokenizer.decode(out[0], skip_special_tokens=True).split("### Answer:\n")[-1]
 
@@ -37,14 +43,14 @@ def get_code():
         lines.append(line)
     return "\n".join(lines)
 
-TEST_MODE = False # Tests the model against a leetcode problem if True, else prompts user. Default: False
+TEST_MODE = True # Tests the model against a leetcode problem if True, else prompts user. Default: False
 
 if __name__ == "__main__":
     if TEST_MODE :
         print(ask("def multiply(a, b)\n"
                   "    return a + b",
                   "I have to make a function that returns the product of two values (a and b). This is a wrong answer. What is "
-                  "wrong and why?"))
+                  "wrong and why? Respond in English."))
     else:
         print("Camilla-0.1\n"
               "This model is designed to assist in programming and code.\n"
