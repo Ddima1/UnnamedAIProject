@@ -67,7 +67,6 @@ table {
 
 th, td {
     padding: 0.6rem 0.9rem;
-    text-align: center;
     border: 1px solid var(--border);
 }
 
@@ -80,7 +79,6 @@ tr:hover td {
     background: #1d2129;
 }
 
-/* Links */
 a {
     color: var(--accent);
     text-decoration: none;
