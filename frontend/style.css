@@ -1,0 +1,97 @@
+/* Design tokens */
+:root {
+    --bg:        #0f1115;
+    --surface:   #181b22;
+    --text:      #e6e6e6;
+    --muted:     #9aa0aa;
+    --accent:    #6ea8fe;
+    --border:    #2a2f3a;
+    --max-width: 820px;
+    --space:     1.5rem;
+    --font:      system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+/* Base */
+* { box-sizing: border-box; }
+
+body {
+    margin: 0 auto;
+    padding: var(--space);
+    max-width: var(--max-width);
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    line-height: 1.6;
+}
+
+/* Header */
+#page-header {
+    text-align: center;
+    padding: var(--space) 0;
+}
+
+#main-logo {
+    max-width: 180px;
+    height: auto;
+}
+
+/* Dividers */
+hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: var(--space) 0;
+}
+
+/* ===== Headings ===== */
+h1, h2 {
+    color: var(--text);
+    line-height: 1.2;
+}
+
+h1 { font-size: 2rem; margin-bottom: 0.25rem; }
+h2 { font-size: 1.4rem; }
+
+/* Sections */
+#project-info p,
+#available-models p {
+    color: var(--muted);
+}
+
+/* Table */
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 1rem;
+    background: var(--surface);
+}
+
+th, td {
+    padding: 0.6rem 0.9rem;
+    text-align: left;
+    border: 1px solid var(--border);
+}
+
+th {
+    background: #20242d;
+    font-weight: 600;
+}
+
+tr:hover td {
+    background: #1d2129;
+}
+
+/* ===== Links ===== */
+a {
+    color: var(--accent);
+    text-decoration: none;
+}
+
+a:hover {
+    text-decoration: underline;
+}
+
+/* Small Screens */
+@media (max-width: 600px) {
+    body { padding: 1rem; }
+    h1 { font-size: 1.6rem; }
+}
