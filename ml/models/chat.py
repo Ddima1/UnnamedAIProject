@@ -1,5 +1,5 @@
 import torch
-from pathlib import Path  
+from pathlib import Path
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 MODEL_PATH = Path(__file__).resolve().parents[2] / "artifacts" / "merged-camilla"
@@ -53,7 +53,7 @@ if __name__ == "__main__":
                   "I have to make a function that returns the product of two values (a and b). This is a wrong answer. What is "
                   "wrong and why? Respond in English."))
     else:
-        print("Camilla-0.1\n"
+        print("Camilla-1.0\n"   
               "This model is designed to assist in programming and code.\n"
               "press Ctrl+C to quit.\n")
         while True:
