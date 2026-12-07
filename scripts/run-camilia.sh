@@ -7,4 +7,4 @@ PROJECT="$HOME/UnnamedAIProject"
 # Activate the venv so python3 has pandabs/torch/etc.
 source "$PROJECT/.venv/bin/activate"
 
-python3 "$PROJECT/ml/model/chat.py"
+python3 "$PROJECT/ml/models/chat.py"
