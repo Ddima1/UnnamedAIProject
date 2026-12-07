@@ -14,12 +14,16 @@ import requests
 import sys
 from sklearn.model_selection import train_test_split
 from datasets import Dataset as HFDataset
+from transformers import TrainerCallback
 from trl import SFTConfig, SFTTrainer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "models"))
 from model import model, tokenizer
 
 DEBUG_MODE = False
+SUBSET = 12000
+NUM_EPOCHS = 3
+LEARNING_RATE = 5e-5
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data"
@@ -43,7 +47,7 @@ else:
 possible_paths = [
     DATA_DIR / "debug_explain_pairs_combined.parquet",
     PROJECT_ROOT / "debug_explain_pairs_combined.parquet",
-]
+    ]
 
 data_path = next((p for p in possible_paths if p.exists()), None)
 if data_path is None:
@@ -57,6 +61,9 @@ df = pd.read_parquet(data_path)
 if DEBUG_MODE:
     df = df.sample(n=15000, random_state=42).reset_index(drop=True)
     print(f"[DEBUG_MODE] Using only {len(df)} rows for a smoke test")
+elif SUBSET:
+    df = df.sample(n=SUBSET, random_state=42).reset_index(drop=True)
+    print(f"[SUBSET] Using {len(df)} rows for a validation run")
 
 train_df, test_df = train_test_split(df, test_size=0.2 if DEBUG_MODE else 0.1, random_state=42)
 
@@ -109,15 +116,17 @@ use_cuda = not DEBUG_MODE and torch.cuda.is_available()
 if MLFLOW_CONNECTION:
     training_args = SFTConfig(
         output_dir=str(ARTIFACTS_DIR / "checkpoints"),
-        num_train_epochs=1 if DEBUG_MODE else 3,
+        num_train_epochs=1 if DEBUG_MODE else NUM_EPOCHS,
         per_device_train_batch_size=1,
         gradient_accumulation_steps=1 if DEBUG_MODE else 8,
-        learning_rate=1e-4,
+        learning_rate=LEARNING_RATE,
+        warmup_ratio=0.03,
+        weight_decay=0.01,
         max_grad_norm=1.0,
         logging_steps=1 if DEBUG_MODE else 10,
         eval_strategy="epoch",
         save_strategy="no" if DEBUG_MODE else "epoch",
-        save_total_limit=2,
+        save_total_limit=None,
         max_length=MAX_LENGTH,
         bf16=False,
         fp16=False,
@@ -128,15 +137,17 @@ if MLFLOW_CONNECTION:
 else:
     training_args = SFTConfig(
         output_dir=str(ARTIFACTS_DIR / "checkpoints"),
-        num_train_epochs=1 if DEBUG_MODE else 3,
+        num_train_epochs=1 if DEBUG_MODE else NUM_EPOCHS,
         per_device_train_batch_size=1,
         gradient_accumulation_steps=1 if DEBUG_MODE else 8,
-        learning_rate=1e-4,
+        learning_rate=LEARNING_RATE,
+        warmup_ratio=0.03,
+        weight_decay=0.01,
         max_grad_norm=1.0,
         logging_steps=1 if DEBUG_MODE else 10,
         eval_strategy="epoch",
         save_strategy="no" if DEBUG_MODE else "epoch",
-        save_total_limit=2,
+        save_total_limit=None,
         max_length=MAX_LENGTH,
         bf16=False,
         fp16=False,
@@ -146,7 +157,7 @@ else:
     )
 
 
-class GenerationCheck(TrainerCallback):                      # 🟢 see coherence vs. collapse each epoch (loss can't show this)
+class GenerationCheck(TrainerCallback):
     """Generate on a fixed prompt at the end of every epoch and print it, so a
     degenerate run is obvious instead of hidden behind a good-looking loss."""
     PROMPT = ("### Code:\ndef multiply(a, b)\n    return a + b\n\n"
@@ -171,6 +182,7 @@ trainer = SFTTrainer(
     train_dataset=train_dataset,
     eval_dataset=test_dataset,
     processing_class=tokenizer,
+    callbacks=[GenerationCheck()],
 )
 
 if use_cuda:
