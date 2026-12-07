@@ -17,7 +17,7 @@ def ask(code, question="What is wrong with this code and why", max_new_tokens=25
         out = model.generate(
             **inputs,
             max_new_tokens=max_new_tokens,
-            do_sample=True,              # greedy: take the most-confident token, no random drift
+            do_sample=False,              # greedy: take the most-confident token, no random drift
             repetition_penalty=1.3,       # penalize tokens it already used
             no_repeat_ngram_size=3,
             pad_token_id=tokenizer.pad_token_id,
