@@ -1,7 +1,8 @@
 import torch
+from pathlib import Path  
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
-MODEL_PATH = r"C:\Users\vince\merged-camilla"
+MODEL_PATH = Path(__file__).resolve().parents[2] / "artifacts" / "merged-camilla"
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
 dtype = torch.float16 if device == "cuda" else torch.float32
