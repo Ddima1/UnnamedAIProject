@@ -26,7 +26,7 @@ def get_code():
         lines.append(line)
     return "\n".join(lines)
 
-TEST_MODE = True  # quick self-test if True; interactive prompt if False
+TEST_MODE = False  # quick self-test if True; interactive prompt if False
 
 if __name__ == "__main__":
     if TEST_MODE:
