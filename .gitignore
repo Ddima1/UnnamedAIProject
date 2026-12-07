@@ -31,3 +31,4 @@ bin/
 /backend/checkpoints/
 /artifacts/
 /working-models/
+/.idea/
