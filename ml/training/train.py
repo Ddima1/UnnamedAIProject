@@ -19,7 +19,7 @@ from trl import SFTConfig, SFTTrainer
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "models"))
 from model import model, tokenizer
 
-DEBUG_MODE = True
+DEBUG_MODE = False
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data"
