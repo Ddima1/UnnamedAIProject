@@ -145,6 +145,26 @@ else:
         report_to="none",
     )
 
+
+class GenerationCheck(TrainerCallback):                      # 🟢 see coherence vs. collapse each epoch (loss can't show this)
+    """Generate on a fixed prompt at the end of every epoch and print it, so a
+    degenerate run is obvious instead of hidden behind a good-looking loss."""
+    PROMPT = ("### Code:\ndef multiply(a, b)\n    return a + b\n\n"
+              "### Question:\nWhat is wrong with this code and why?\n\n### Answer:\n")
+
+    def on_epoch_end(self, args, state, control, **kwargs):
+        was_training = model.training
+        model.eval()
+        inputs = tokenizer(self.PROMPT, return_tensors="pt").to(model.device)
+        with torch.no_grad():
+            out = model.generate(**inputs, max_new_tokens=120, do_sample=False,
+                                 repetition_penalty=1.3, pad_token_id=tokenizer.pad_token_id)
+        gen = tokenizer.decode(out[0], skip_special_tokens=True)[len(self.PROMPT):]
+        print(f"\n[gen-check @ epoch {state.epoch:.0f}]\n{gen}\n{'-' * 50}")
+        if was_training:
+            model.train()
+
+
 trainer = SFTTrainer(
     model=model,
     args=training_args,
