@@ -44,7 +44,7 @@ if use_cuda:
         device_map="auto",
     )
     if not INFERENCE:
-        base_model.gradient_checkpointing_enable()  
+        base_model.gradient_checkpointing_enable()
         base_model.enable_input_require_grads()
         base_model.config.use_cache = False
     else:
@@ -56,7 +56,7 @@ else:
         torch_dtype=compute_dtype,
         device_map="cpu",
     )
-    
+
     if not INFERENCE:
         base_model.enable_input_require_grads()
     else:
