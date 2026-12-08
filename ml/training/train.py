@@ -26,7 +26,7 @@ except ImportError:
     mlflow = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "models"))
-from model import model, tokenizer
+from model import model, tokenizer # Note: error will be given, can be ignored, see line 28
 
 DEBUG_MODE = False
 SUBSET = None # Change this to None to run on full dataset
