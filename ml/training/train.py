@@ -10,6 +10,9 @@ from pathlib import Path
 import pandas as pd
 import torch
 import os
+import math
+import datetime
+import signal
 import requests
 import sys
 from sklearn.model_selection import train_test_split
@@ -17,11 +20,16 @@ from datasets import Dataset as HFDataset
 from transformers import TrainerCallback
 from trl import SFTConfig, SFTTrainer
 
+try:
+    import mlflow
+except ImportError:
+    mlflow = None
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "models"))
 from model import model, tokenizer
 
 DEBUG_MODE = False
-SUBSET = 12000 # Change this to None to run on full dataset
+SUBSET = None # Change this to None to run on full dataset
 NUM_EPOCHS = 3
 LEARNING_RATE = 5e-5
 
@@ -100,9 +108,10 @@ def to_hf_dataset(torch_dataset_path, tokenizer, max_length):
 
         encoded = tokenizer(full_texts, truncation=True, max_length=max_length, padding="max_length")
         labels = [ids.copy() for ids in encoded["input_ids"]]
-        for lbl, plen in zip(labels, prompt_lens):
-            for i in range(min(plen, len(lbl))):
-                lbl[i] = -100
+        for lbl, plen, attn in zip(labels, prompt_lens, encoded["attention_mask"]):
+            for i in range(len(lbl)):
+                if i < plen or attn[i] == 0:
+                    lbl[i] = -100
         encoded["labels"] = labels
         return encoded
 
@@ -110,6 +119,11 @@ def to_hf_dataset(torch_dataset_path, tokenizer, max_length):
 
 train_dataset = to_hf_dataset(train_split_path, tokenizer, max_length=MAX_LENGTH)
 test_dataset = to_hf_dataset(test_split_path, tokenizer, max_length=MAX_LENGTH)
+
+_grad_accum = 1 if DEBUG_MODE else 8
+_steps_per_epoch = max(1, math.ceil(len(train_dataset) / _grad_accum))
+SAVE_STEPS = max(1, _steps_per_epoch // 2)
+print(f"[checkpoints] {_steps_per_epoch} steps/epoch -> saving every {SAVE_STEPS} steps (~half epoch) + daily + on stop")
 
 use_cuda = not DEBUG_MODE and torch.cuda.is_available()
 
@@ -120,12 +134,12 @@ if MLFLOW_CONNECTION:
         per_device_train_batch_size=1,
         gradient_accumulation_steps=1 if DEBUG_MODE else 8,
         learning_rate=LEARNING_RATE,
-        warmup_ratio=0.03,
         weight_decay=0.01,
         max_grad_norm=1.0,
         logging_steps=1 if DEBUG_MODE else 10,
         eval_strategy="epoch",
-        save_strategy="no" if DEBUG_MODE else "epoch",
+        save_strategy="no" if DEBUG_MODE else "steps",
+        save_steps=SAVE_STEPS,
         save_total_limit=None,
         max_length=MAX_LENGTH,
         bf16=False,
@@ -141,12 +155,12 @@ else:
         per_device_train_batch_size=1,
         gradient_accumulation_steps=1 if DEBUG_MODE else 8,
         learning_rate=LEARNING_RATE,
-        warmup_ratio=0.03,
         weight_decay=0.01,
         max_grad_norm=1.0,
         logging_steps=1 if DEBUG_MODE else 10,
         eval_strategy="epoch",
-        save_strategy="no" if DEBUG_MODE else "epoch",
+        save_strategy="no" if DEBUG_MODE else "steps",
+        save_steps=SAVE_STEPS,
         save_total_limit=None,
         max_length=MAX_LENGTH,
         bf16=False,
@@ -169,7 +183,7 @@ class GenerationCheck(TrainerCallback):
 
     def on_step_end(self, args, state, control, **kwargs):
         if state.global_step % self.interval != 0:
-            return                                                  
+            return
         was_training = model.training
         model.eval()
         inputs = tokenizer(self.PROMPT, return_tensors="pt").to(model.device)
@@ -188,13 +202,45 @@ class GenerationCheck(TrainerCallback):
             model.train()
 
 
+_STOP_REQUESTED = {"flag": False}
+
+
+def _request_stop(signum, frame):   # Ctrl+C or watchdog SIGTERM --> ask the trainer to checkpoint --> stop
+    _STOP_REQUESTED["flag"] = True
+    print(f"\n[signal] caught {signal.Signals(signum).name} — will checkpoint and stop at the next step boundary")
+
+
+class GracefulStop(TrainerCallback):
+    """On an interrupt (Ctrl+C or watchdog SIGTERM), save a checkpoint and stop
+    cleanly so the run can be repaired/salvaged instead of lost."""
+    def on_step_end(self, args, state, control, **kwargs):
+        if _STOP_REQUESTED["flag"]:
+            control.should_save = True
+            control.should_training_stop = True
+        return control
+
+
+class DailyCheckpoint(TrainerCallback):
+    """Force a checkpoint at the first step after each local midnight, so at most
+    ~a day of progress is ever at risk from power/host failure."""
+    def on_train_begin(self, args, state, control, **kwargs):
+        self.last_day = datetime.date.today()
+    def on_step_end(self, args, state, control, **kwargs):
+        today = datetime.date.today()
+        if today != self.last_day:
+            self.last_day = today
+            control.should_save = True
+            print(f"[daily-ckpt] new day {today} — forcing a checkpoint")
+        return control
+
+
 trainer = SFTTrainer(
     model=model,
     args=training_args,
     train_dataset=train_dataset,
     eval_dataset=test_dataset,
     processing_class=tokenizer,
-    callbacks=[GenerationCheck()],
+    callbacks=[GenerationCheck(), GracefulStop(), DailyCheckpoint()],
 )
 
 if use_cuda:
@@ -212,16 +258,30 @@ resume_path = None
 if existing_checkpoints:
     latest = existing_checkpoints[-1]
     print(f"\nFound existing checkpoint: {latest.name}")
-    answer = input("Resume training from this checkpoint? [y/N]: ").strip().lower()
-    if answer == "y":
+    if os.environ.get("AUTO_RESUME") == "1":
         resume_path = str(latest)
-        print(f"Resuming from {resume_path}\n")
+        print(f"[AUTO_RESUME] Resuming from {resume_path}\n")
     else:
-        print("Starting.\n")
+        answer = input("Resume training from this checkpoint? [y/N]: ").strip().lower()
+        if answer == "y":
+            resume_path = str(latest)
+            print(f"Resuming from {resume_path}\n")
+        else:
+            print("Starting.\n")
 else:
     print("\nNo existing checkpoints found. Starting fresh.\n")
 
-trainer.train(resume_from_checkpoint=resume_path)
+signal.signal(signal.SIGINT, _request_stop)    # Ctrl+C -> graceful checkpoint + stop
+signal.signal(signal.SIGTERM, _request_stop)   # watchdog `kill -TERM` -> same path
+
+run_status_file = ARTIFACTS_DIR / ".run_status"
+run_status_file.write_text("running")
+
+try:
+    trainer.train(resume_from_checkpoint=resume_path)
+except BaseException:
+    run_status_file.write_text("crashed")
+    raise
 
 if not DEBUG_MODE:
     print("Saving")
@@ -231,3 +291,5 @@ if not DEBUG_MODE:
     print(f"Saved LoRA adapter to {adapter_dir}")
 else:
     print("[DEBUG_MODE] Skipping adapter save — this was a smoke test, not a real run")
+
+run_status_file.write_text("stopped" if _STOP_REQUESTED["flag"] else "complete")
