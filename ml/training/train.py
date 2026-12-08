@@ -158,12 +158,18 @@ else:
 
 
 class GenerationCheck(TrainerCallback):
-    """Generate on a fixed prompt at the end of every epoch and print it, so a
+    """Generate on a fixed prompt during training and print it, so a
     degenerate run is obvious instead of hidden behind a good-looking loss."""
     PROMPT = ("### Code:\ndef multiply(a, b)\n    return a + b\n\n"
               "### Question:\nWhat is wrong with this code and why?\n\n### Answer:\n")
 
-    def on_epoch_end(self, args, state, control, **kwargs):
+    def on_train_begin(self, args, state, control, **kwargs):
+        self.interval = max(1, int(state.max_steps * 0.005))
+        print(f"[gen-check] generating every {self.interval} steps (~0.5% of {state.max_steps} total)")
+
+    def on_step_end(self, args, state, control, **kwargs):
+        if state.global_step % self.interval != 0:
+            return                                                  
         was_training = model.training
         model.eval()
         inputs = tokenizer(self.PROMPT, return_tensors="pt").to(model.device)
@@ -171,7 +177,13 @@ class GenerationCheck(TrainerCallback):
             out = model.generate(**inputs, max_new_tokens=120, do_sample=False,
                                  repetition_penalty=1.3, pad_token_id=tokenizer.pad_token_id)
         gen = tokenizer.decode(out[0], skip_special_tokens=True)[len(self.PROMPT):]
-        print(f"\n[gen-check @ epoch {state.epoch:.0f}]\n{gen}\n{'-' * 50}")
+        print(f"\n[gen-check @ step {state.global_step} / epoch {state.epoch:.2f}]\n{gen}\n{'-' * 50}")
+        # Send Generation to mlFlow
+        if MLFLOW_CONNECTION and mlflow is not None and mlflow.active_run() is not None:
+            toks = gen.split()
+            distinct = len(set(toks)) / len(toks) if toks else 0.0
+            mlflow.log_metric("gen_distinct_ratio", distinct, step=state.global_step)
+            mlflow.log_text(gen, f"gen_checks/step_{state.global_step}.txt")
         if was_training:
             model.train()
 
