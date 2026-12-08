@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "models"))
 from model import model, tokenizer
 
 DEBUG_MODE = False
-SUBSET = 12000
+SUBSET = 12000 # Change this to None to run on full dataset
 NUM_EPOCHS = 3
 LEARNING_RATE = 5e-5
 
