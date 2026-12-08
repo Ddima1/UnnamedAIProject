@@ -32,3 +32,4 @@ bin/
 /artifacts/
 /working-models/
 /.idea/
+/scripts/auto-export.sh
