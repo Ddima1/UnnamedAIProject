@@ -1,12 +1,13 @@
-"""Build a combined Python and C code-debugging instruction dataset.
+"""Build a combined multi-language code-debugging instruction dataset.
 
-The module loads source datasets from Hugging Face, filters low-quality Python
+The module loads source datasets from Hugging Face (StackOverflow Python, a C
+Q&A set, and a 33-language syntax-error correction set), filters low-quality
 examples, normalizes records into code/question/explanation fields,
 deduplicates the combined data, and writes it as a Parquet file.
 """
 
 import re
-from pathlib import Path  # 🟢 Added so the output path can be resolved to a fixed project-relative location instead of the current working directory.
+from pathlib import Path
 
 import pandas as pd
 from datasets import load_dataset
@@ -68,7 +69,30 @@ for _, row in c_df.iterrows():
 c_out = pd.DataFrame(c_rows)
 print(f"  Prepared: {len(c_out)} C rows")
 
-combined = pd.concat([py_out, c_out], ignore_index=True)
+print("Loading multi-language syntax dataset")
+syntax_ds = load_dataset("Gugu8/Code-Syntax-Expanded", split="train")
+syntax_df = syntax_ds.to_pandas()
+print(f"  Raw syntax rows: {len(syntax_df)}")
+
+syntax_df = syntax_df[syntax_df["wrong_code"] != syntax_df["correct_code"]]
+
+SYNTAX_SAMPLE = 60000  #  all ~5M would be untrainable on current hardware
+if len(syntax_df) > SYNTAX_SAMPLE:
+    syntax_df = syntax_df.sample(n=SYNTAX_SAMPLE, random_state=42)
+
+syntax_rows = []
+for _, row in syntax_df.iterrows():
+    explanation = f"{row['explanation']}\n\nCorrected code:\n{row['correct_code']}"
+    syntax_rows.append({
+        "code": row["wrong_code"],
+        "question": "What is wrong with this code and why?",
+        "explanation": explanation,
+        "language": str(row["language"]).lower(),
+    })
+syntax_out = pd.DataFrame(syntax_rows)
+print(f"  Prepared: {len(syntax_out)} syntax rows")
+
+combined = pd.concat([py_out, c_out, syntax_out], ignore_index=True)
 
 before = len(combined)
 combined = combined.drop_duplicates(subset=["code", "explanation"])
