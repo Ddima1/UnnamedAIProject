@@ -1,0 +1,14 @@
+FROM ./artifacts/camilla-e1-q4.gguf
+
+TEMPLATE """### Code:
+{{ .Prompt }}
+
+### Question:
+What is wrong with this code and why?
+
+### Answer:
+"""
+PARAMETER temperature 0
+PARAMETER repeat_penalty 1.3
+PARAMETER stop "### "
+PARAMETER num_ctx 4096
