@@ -33,3 +33,4 @@ bin/
 /working-models/
 /.idea/
 /scripts/auto-export.sh
+/serve-rs/target/
