@@ -20,7 +20,8 @@ async fn ask(Json(req): Json<AskRequest>) -> Response {
         .unwrap_or_else(|| "What is wrong with this code and why?".to_string());
     let prompt = format!(
         "### Code:\n{}\n\n### Question:\n{}\n\n### Answer:\n",
-        req.code, question
+        req.code, "What is wrong with this code and why?" // change the second element to 'question'
+        // in prod
     );
 
     let ollama_req = OllamaRequest {

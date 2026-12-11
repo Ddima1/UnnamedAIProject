@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Camilla — Code Debugger · UAIP</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+</head>
+<body>
+<header id="page-header">
+    <h1>Camilla</h1>
+    <p class="sub">Code debugger · Unnamed AI Project</p>
+</header>
+
+<main>
+    <!-- Code -->
+    <label for="code">Code</label>
+    <textarea id="code" spellcheck="false"
+              placeholder="def add(a, b)&#10;    return a + b"></textarea>
+
+    <!-- Question -->
+    <label for="question">Question</label>
+    <input id="question" type="text"
+           value="What is wrong with this code and why?">
+
+    <button id="ask">Ask Camilla</button>
+
+    <!-- Answer -->
+    <label for="answer">Answer</label>
+    <div id="answer" aria-live="polite"></div>
+    <p id="status" class="status"></p>
+</main>
+
+<script>
+    // --- elements ---
+    const codeEl     = document.getElementById("code");
+    const questionEl = document.getElementById("question");
+    const askBtn     = document.getElementById("ask");
+    const answerEl   = document.getElementById("answer");
+    const statusEl   = document.getElementById("status");
+
+    askBtn.addEventListener("click", askCamilla);
+
+
+    codeEl.addEventListener("keydown", (e) => {
+        if (e.key !== "Tab") return;
+        e.preventDefault();
+        const INDENT = "    ";
+        const start = codeEl.selectionStart;
+        const end   = codeEl.selectionEnd;
+        codeEl.value = codeEl.value.slice(0, start) + INDENT + codeEl.value.slice(end);
+        codeEl.selectionStart = codeEl.selectionEnd = start + INDENT.length;
+    });
+
+    async function askCamilla() {
+        const code = codeEl.value.trim();
+        const question = questionEl.value.trim();
+        if (!code) { statusEl.textContent = "Paste some code first."; return; }
+
+        // reset UI for a new request
+        answerEl.innerHTML = "";
+        statusEl.textContent = "Thinking…";
+        askBtn.disabled = true;
+
+        try {
+            // POST to the Rust server's /ask route.
+            // NOTE: field names must match the AskRequest struct in serve-rs/src/main.rs.
+            const res = await fetch("/ask", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ code, question })
+            });
+
+            if (!res.ok || !res.body) {
+                statusEl.textContent = "Server error (" + res.status + ").";
+                askBtn.disabled = false;
+                return;
+            }
+
+            // The Rust server already extracts the model's text and streams it as
+            // plain UTF-8 tokens, so we just decode and append as they arrive.
+            const reader  = res.body.getReader();
+            const decoder = new TextDecoder();
+            statusEl.textContent = "";
+            let buffer = "";
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                renderAnswer(buffer);
+            }
+        } catch (err) {
+            statusEl.textContent = "Could not reach the model: " + err.message;
+        } finally {
+            askBtn.disabled = false;
+        }
+    }
+
+    function renderAnswer(text) {
+        answerEl.innerHTML = "";
+        const parts = text.split("```");      // even index = prose, odd index = code
+        parts.forEach((part, i) => {
+            if (i % 2 === 0) {                 // prose segment
+                if (!part.trim()) return;      // skip blank gaps between blocks
+                const div = document.createElement("div");
+                div.className = "prose";
+                div.textContent = part;        // textContent, so model output can't inject HTML
+                answerEl.appendChild(div);
+            } else {                           // code segment
+                const code = part.replace(/^[a-zA-Z0-9+#]*\n/, "");  // drop an optional language tag / leading newline
+                const pre = document.createElement("pre");
+                pre.className = "code";
+                const node = document.createElement("code");
+                node.textContent = code;
+                pre.appendChild(node);
+                answerEl.appendChild(pre);
+                if (window.hljs) hljs.highlightElement(node);   /
+            }
+        });
+    }
+</script>
+</body>
+</html>
