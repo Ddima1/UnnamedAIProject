@@ -27,11 +27,14 @@ except ImportError:
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "models"))
 from model import model, tokenizer # Note: error will be given, can be ignored, see line 28
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from debug_samples import get_prompt, BAD_CODE, reward_code_answer
+import random
 
 DEBUG_MODE = False
 SUBSET = None # Change this to None to run on full dataset
 NUM_EPOCHS = 3
-LEARNING_RATE = 5e-5
+LEARNING_RATE = 2e-4
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data"
@@ -134,6 +137,9 @@ if MLFLOW_CONNECTION:
         per_device_train_batch_size=1,
         gradient_accumulation_steps=1 if DEBUG_MODE else 8,
         learning_rate=LEARNING_RATE,
+        lr_scheduler_type="cosine_with_min_lr",
+        lr_scheduler_kwargs={"min_lr_rate": 0.1},
+        warmup_ratio=0.03,
         weight_decay=0.01,
         max_grad_norm=1.0,
         logging_steps=1 if DEBUG_MODE else 10,
@@ -155,6 +161,9 @@ else:
         per_device_train_batch_size=1,
         gradient_accumulation_steps=1 if DEBUG_MODE else 8,
         learning_rate=LEARNING_RATE,
+        lr_scheduler_type="cosine_with_min_lr",
+        lr_scheduler_kwargs={"min_lr_rate": 0.1},
+        warmup_ratio=0.03,
         weight_decay=0.01,
         max_grad_norm=1.0,
         logging_steps=1 if DEBUG_MODE else 10,
@@ -174,29 +183,33 @@ else:
 class GenerationCheck(TrainerCallback):
     """Generate on a fixed prompt during training and print it, so a
     degenerate run is obvious instead of hidden behind a good-looking loss."""
-    PROMPT = ("### Code:\ndef multiply(a, b)\n    return a + b\n\n"
-              "### Question:\nWhat is wrong with this code and why?\n\n### Answer:\n")
 
     def on_train_begin(self, args, state, control, **kwargs):
         self.interval = max(1, int(state.max_steps * 0.005))
         print(f"[gen-check] generating every {self.interval} steps (~0.5% of {state.max_steps} total)")
 
-    def on_step_end(self, args, state, control, **kwargs):
+    def on_step_end(self,
+                    args,
+                    state,
+                    control,
+                    **kwargs):
         if state.global_step % self.interval != 0:
             return
         was_training = model.training
         model.eval()
-        inputs = tokenizer(self.PROMPT, return_tensors="pt").to(model.device)
+        prompt = (f"### Code:\n{BAD_CODE}\n\n### Question:\n"
+                  f"{get_prompt(random.Random(state.global_step))}\n\n### Answer:\n")
+        inputs = tokenizer(prompt, return_tensors="pt").to(model.device)
         with torch.no_grad():
-            out = model.generate(**inputs, max_new_tokens=120, do_sample=False,
+            out = model.generate(**inputs, max_new_tokens=512, do_sample=False,
                                  repetition_penalty=1.3, pad_token_id=tokenizer.pad_token_id)
-        gen = tokenizer.decode(out[0], skip_special_tokens=True)[len(self.PROMPT):]
+        gen = tokenizer.decode(out[0], skip_special_tokens=True)[len(prompt):]
         print(f"\n[gen-check @ step {state.global_step} / epoch {state.epoch:.2f}]\n{gen}\n{'-' * 50}")
         # Send Generation to mlFlow
         if MLFLOW_CONNECTION and mlflow is not None and mlflow.active_run() is not None:
-            toks = gen.split()
-            distinct = len(set(toks)) / len(toks) if toks else 0.0
-            mlflow.log_metric("gen_distinct_ratio", distinct, step=state.global_step)
+            reward = reward_code_answer(gen) # Docker container to prevent memory issues and avoid crashing training server
+            if reward is not None:
+                mlflow.log_metric("debug_reward", reward, step=state.global_step)
             mlflow.log_text(gen, f"gen_checks/step_{state.global_step}.txt")
         if was_training:
             model.train()
