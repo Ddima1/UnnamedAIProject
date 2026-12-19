@@ -63,9 +63,10 @@ else:
         base_model.config.use_cache = True
 
 lora_config = LoraConfig(
-    r=16,
-    lora_alpha=32,
-    target_modules=["q_proj", "k_proj", "v_proj", "o_proj"],
+    r=32,
+    lora_alpha=64,   # 2 x r
+    target_modules=["q_proj", "k_proj", "v_proj", "o_proj", # Attention projections
+                    "gate_proj", "up_proj", "down_proj"],   # MLP projections
     lora_dropout=0.05,
     bias="none",
     task_type="CAUSAL_LM",
