@@ -12,7 +12,7 @@
 #
 # FLAGS:
 #   --recreate     delete and rebuild the venv from scratch
-#   --cpu          install the CPU-only torch wheel (for DEBUG_MODE smoke tests)
+#   --cpu          install the CPU-only torch wheel (no-GPU dev boxes only — train.py needs a GPU now) # 🟢 was "(for DEBUG_MODE smoke tests)"; DEBUG_MODE was removed from train.py
 #   --with-llama   also build llama-cpp-python (needed by chat.py inference)
 #   --with-vllm    also install vllm (optional, faster GRPO generation)
 #
