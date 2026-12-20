@@ -30,7 +30,7 @@ ARTIFACTS_DIR = PROJECT_ROOT / "artifacts"
 SFT_ADAPTER = str(ARTIFACTS_DIR / "final_adapter")   # produced by train.py (stage 1)
 OUT_DIR = str(ARTIFACTS_DIR / "grpo_checkpoints")
 
-NUM_GENERATIONS = 8          # answers sampled per prompt (the "group" in GRPO)
+NUM_GENERATIONS = 4          # answers sampled per prompt (the "group" in GRPO)
 LEARNING_RATE = 1e-5         # RL fine-tune LR is much lower than SFT
 MAX_PROMPT_LEN = 1024
 MAX_COMPLETION_LEN = 512     # must be long enough to emit a full corrected function
@@ -98,16 +98,17 @@ def main():
     dataset = build_dataset()
 
     mlflow_up = os.environ.get("MLFLOW_TRACKING_URI") is not None
+    use_bf16 = torch.cuda.is_available() and torch.cuda.get_device_capability()[0] >= 8
     config = GRPOConfig(
         output_dir=OUT_DIR,
         learning_rate=LEARNING_RATE,
         lr_scheduler_type="cosine_with_min_lr",
         lr_scheduler_kwargs={"min_lr_rate": 0.1},
-        warmup_ratio=0.03,
+        warmup_steps=0.03,  
         per_device_train_batch_size=NUM_GENERATIONS,  # one prompt's group per step
         gradient_accumulation_steps=4,
         num_generations=NUM_GENERATIONS,
-        max_prompt_length=MAX_PROMPT_LEN,
+        # max_prompt_length removed
         max_completion_length=MAX_COMPLETION_LEN,
         temperature=0.8,            # sampling must be stochastic to get a diverse group
         num_train_epochs=3,
@@ -115,7 +116,9 @@ def main():
         save_strategy="steps",
         save_steps=50,
         max_grad_norm=1.0,
-        bf16=torch.cuda.is_available(),
+        bf16=use_bf16,
+        fp16=(torch.cuda.is_available() and not use_bf16),  #
+        optim="paged_adamw_8bit",
         report_to="mlflow" if mlflow_up else "none",
     )
 
