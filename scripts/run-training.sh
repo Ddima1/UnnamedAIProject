@@ -54,4 +54,4 @@ fi
 mkdir -p "$LOG_DIR"
 LOG="$LOG_DIR/train_$(date +%Y%m%d_%H%M%S).log"
 echo "[train] starting — logging to $LOG"
-python3 "$PROJECT/ml/training/train.py" 2>&1 | tee "$LOG"c
+python3 "$PROJECT/ml/training/train.py" 2>&1 | tee "$LOG"  # 🟢 was `tee "$LOG"c` (stray "c" wrote the log to train_*.logc)
