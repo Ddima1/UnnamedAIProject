@@ -185,7 +185,7 @@ while true; do
                     notify "❌ cycle DOWN (status=$cstatus); ${recent} restarts in <$((RESTART_WINDOW/60))min — giving up (crash loop). Fix it and clear $RESTART_LOG."
                     exit 1
                 fi
-                notify "❌ cycle DOWN (status=$cstatus) — auto-restarting run_cycle.sh (restart #$((recent+1)))"
+                notify "❌ cycle DOWN (status=$cstatus) — auto-restarting run-cycle.sh (restart #$((recent+1)))"
                 restart_training
                 idle_count=0; hang_alerted=0          # reset health state for the fresh process
                 sleep 30                               # let it spin up before the next poll
