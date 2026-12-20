@@ -13,7 +13,7 @@ import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 from peft import PeftModel, LoraConfig, get_peft_model
 
-BASE = "Qwen/Qwen2.5-Coder-3B-Instruct"
+BASE = "Qwen/Qwen2.5-Coder-7B-Instruct"
 
 ADAPTER_PATH = os.environ.get("ADAPTER_PATH")
 INFERENCE = ADAPTER_PATH is not None

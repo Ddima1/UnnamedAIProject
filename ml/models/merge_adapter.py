@@ -2,7 +2,7 @@ import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from peft import PeftModel
 
-BASE    = "Qwen/Qwen2.5-Coder-3B-Instruct"
+BASE    = "Qwen/Qwen2.5-Coder-7B-Instruct"
 ADAPTER = "/home/monica/UnnamedAIProject/checkpoints/checkpoint-34104"
 OUT     = "/home/monica/UnnamedAIProject/merged-camilla"
 
