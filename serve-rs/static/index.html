@@ -49,8 +49,9 @@
                     <span id="input-bullet" class="bullet-camilla">●</span>
                     <label for="question" id="input-label" class="tool-name">Prompt</label><span id="input-arg" class="tool-arg">(query)</span>
                 </div>
-                <div class="prompt-box">
-                    <span class="prompt-symbol">&gt;</span>
+                <div class="prompt-box" id="input-box">
+                    <button id="mode-toggle" type="button" title="Switch to command mode" aria-label="Input mode: prompt. Switch to command mode">prompt ⇄</button>
+                    <span class="prompt-symbol" id="input-symbol">&gt;</span>
                     <input id="question" type="text"
                            placeholder="What is wrong with this code and why?"
                            autocomplete="off"
@@ -64,8 +65,12 @@
 
         <!-- Right pane: TUI-style output -->
         <div class="pane pane-output" aria-label="Output">
-            <span class="pane-title">output</span>
+            <div class="pane-title pane-tabs" role="tablist">
+                <button id="tab-camilla" class="pane-tab" role="tab" aria-selected="true" aria-controls="panel-camilla">Camilla</button>
+                <button id="tab-terminal" class="pane-tab" role="tab" aria-selected="false" aria-controls="panel-terminal">Terminal</button>
+            </div>
 
+            <div id="panel-camilla" class="tab-panel" role="tabpanel" aria-labelledby="tab-camilla">
             <!-- Idle placeholder until the first request -->
             <div id="idle" class="idle-line">
                 <span class="tree-connector">⎿</span> waiting for input…
@@ -88,13 +93,22 @@
                     <div id="answer" aria-live="polite"></div>
                 </div>
             </section>
-        </div> <!-- end right pane -->
+            </div> <!-- end of Camilla panel -->
+
+            <div id="panel-terminal" class="tab-panel" role="tabpanel" aria-labelledby="tab-terminal" hidden>
+                <div id="term-idle" class="idle-line">
+                    <span class="tree-connector">⎿</span> no commands yet · type /help below
+                </div>
+                <div id="term-log" class="term-log" aria-live="polite"></div>
+            </div>
+        </div> <!-- end right panel -->
     </main>
 
     <footer class="tui-statusbar">
         <span class="statusbar-left">
             <span>hljs v11.9.0 · utf-8 stream</span>
             <button id="theme-toggle" type="button" aria-pressed="false" title="Invert color scheme">◐ light</button> <!-- dark ↔ eggshell toggle -->
+            <button id="sync-toggle" type="button" aria-pressed="false" title="Link input mode and output tab: prompt ↔ Camilla, command ↔ Terminal">sync</button> <!-- mode/tab sync toggle -->
         </span>
     </footer>
 </div>
@@ -124,7 +138,7 @@
     applyTheme(localStorage.getItem("camilla-theme") || systemTheme());
     systemDark.addEventListener("change", () => {
         if (!localStorage.getItem("camilla-theme")) applyTheme(systemTheme());
-    });   // 🟢
+    });
     themeBtn.addEventListener("click", () => {
         const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
         localStorage.setItem("camilla-theme", next);
@@ -151,14 +165,159 @@
         if (msg) idleEl.hidden = true;
     }
 
-    askBtn.addEventListener("click", askCamilla);
+    askBtn.addEventListener("click", () => (mode === "command" ? submitCommand() : askCamilla()));
+    // Commands: slash commands handled in the browser, typed in the shared input box
+    const termLogEl  = document.getElementById("term-log");
+    const termIdleEl = document.getElementById("term-idle");
+    const outputPane = document.querySelector(".pane-output");
+    const cmdHistory = [];
+    let historyIndex = 0;
+
+    // Output
+    const tabs = {
+        camilla:  { tab: document.getElementById("tab-camilla"),  panel: document.getElementById("panel-camilla") },
+        terminal: { tab: document.getElementById("tab-terminal"), panel: document.getElementById("panel-terminal") }
+    };
+    let activeTab = "camilla";
+    function showTab(name) {
+        activeTab = name;
+        for (const [key, t] of Object.entries(tabs)) {
+            const active = key === name;
+            t.tab.setAttribute("aria-selected", String(active));
+            t.panel.hidden = !active;
+        }
+    }
+    for (const [key, t] of Object.entries(tabs)) t.tab.addEventListener("click", () => {
+        showTab(key);
+        if (syncOn && mode !== MODE_FOR_TAB[key]) setMode(MODE_FOR_TAB[key]);
+    });
+
+    function termWrite(text, kind = "out") {
+        const line = document.createElement("div");
+        line.className = "term-line term-" + kind;
+        line.textContent = text;
+        termLogEl.appendChild(line);
+        termIdleEl.hidden = true;
+        showTab("terminal");
+        outputPane.scrollTop = outputPane.scrollHeight;
+    }
+    function cmdLog(text, isError = false) {
+        if (text) termWrite(text, isError ? "err" : "out");
+    }
+
+    // Command parsing/handling lives in serve-rs/src/parse_command.rs; the page only applies its result.
+    function applyAction(a) {
+        if (a.type === "ask") {
+            if (a.question) drafts.prompt = a.question;
+            askCamilla();
+        } else if (a.type === "clear_tab" && a.tab === "camilla") {
+            answerEl.innerHTML = ""; outputSection.hidden = true;
+            setStatus(""); idleEl.hidden = false;
+            showTab("camilla");
+        } else if (a.type === "clear_tab" && a.tab === "terminal") {
+            termLogEl.innerHTML = ""; termIdleEl.hidden = false;
+        } else if (a.type === "set_theme") {
+            if (document.documentElement.dataset.theme !== a.theme) themeBtn.click();
+        }
+    }
+
+    async function runCommand(line) {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        cmdHistory.push(trimmed); historyIndex = cmdHistory.length;
+        const fromTab = activeTab;
+        termWrite("$ " + trimmed, "cmd");
+        try {
+            const res = await fetch("/command", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ line: trimmed, tab: fromTab, theme: document.documentElement.dataset.theme }),
+            });
+            if (!res.ok) return cmdLog("server error (" + res.status + ")", true);
+            const { output, actions } = await res.json();
+            for (const l of output) cmdLog(l.text, l.kind === "err");
+            for (const a of actions) applyAction(a);
+        } catch (err) {
+            cmdLog("could not reach the server: " + err.message, true);
+        }
+    }
+
+    // --- Input mode: one box for prompts and commands ---
+    const PROMPT_PLACEHOLDER = questionEl.placeholder;
+    const modeBtn = document.getElementById("mode-toggle");
+    const inputParts = {
+        box: document.getElementById("input-box"), symbol: document.getElementById("input-symbol"),
+        bullet: document.getElementById("input-bullet"), label: document.getElementById("input-label"),
+        arg: document.getElementById("input-arg"),
+    };
+    let mode = "prompt";
+    const drafts = { prompt: "", command: "" };
+
+    function setMode(next) {
+        drafts[mode] = questionEl.value;
+        mode = next;
+        const cmd = mode === "command";
+        questionEl.value = drafts[mode];
+        questionEl.placeholder = cmd ? "/help" : PROMPT_PLACEHOLDER;
+        inputParts.box.classList.toggle("is-command", cmd);
+        inputParts.symbol.textContent = cmd ? "$" : ">";
+        inputParts.bullet.className = cmd ? "bullet-cmd" : "bullet-camilla";
+        inputParts.label.textContent = cmd ? "Command" : "Prompt";
+        inputParts.arg.textContent = cmd ? "(call)" : "(query)";
+        askBtn.textContent = cmd ? "Exec ↵" : "Run ↵";
+        modeBtn.textContent = cmd ? "cmd ⇄" : "prompt ⇄";
+        modeBtn.title = cmd ? "Switch to prompt mode" : "Switch to command mode";
+        modeBtn.setAttribute("aria-label", "Input mode: " + mode + ". " + modeBtn.title);
+        questionEl.focus();
+    }
+    modeBtn.addEventListener("click", () => {
+        setMode(mode === "prompt" ? "command" : "prompt");
+        if (syncOn) showTab(TAB_FOR_MODE[mode]);
+    });
+
+    // --- Sync: keep input mode and output tab lined up (user clicks only) ---
+    const TAB_FOR_MODE = { prompt: "camilla", command: "terminal" };
+    const MODE_FOR_TAB = { camilla: "prompt", terminal: "command" };
+    const syncBtn = document.getElementById("sync-toggle");
+    let syncOn = false;
+    function setSync(on) {
+        syncOn = on;
+        syncBtn.setAttribute("aria-pressed", String(on));
+        syncBtn.textContent = on ? "sync ✓" : "sync";
+        if (on) showTab(TAB_FOR_MODE[mode]);
+    }
+    syncBtn.addEventListener("click", () => {
+        setSync(!syncOn);
+        localStorage.setItem("camilla-sync", syncOn ? "on" : "off");
+    });
+    setSync(localStorage.getItem("camilla-sync") === "on");
+
+    function submitCommand() {
+        runCommand(questionEl.value);
+        questionEl.value = "";
+    }
+
+    questionEl.addEventListener("keydown", (e) => {
+        if (mode !== "command" || e.ctrlKey || e.metaKey) return;
+        if (e.key === "Enter") {
+            e.preventDefault();
+            submitCommand();
+        } else if (e.key === "ArrowUp" && historyIndex > 0) {
+            e.preventDefault();
+            questionEl.value = cmdHistory[--historyIndex];
+        } else if (e.key === "ArrowDown" && historyIndex < cmdHistory.length) {
+            e.preventDefault();
+            historyIndex++;
+            questionEl.value = cmdHistory[historyIndex] ?? "";
+        }
+    });
 
     // Ctrl+Enter / Cmd+Enter shortcut from textarea or input
     [codeEl, questionEl].forEach((el) => {
         el.addEventListener("keydown", (e) => {
             if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
                 e.preventDefault();
-                askCamilla();
+                mode === "command" ? submitCommand() : askCamilla();
             }
         });
     });
@@ -175,12 +334,14 @@
 
     async function askCamilla() {
         const code = codeEl.value.trim();
-        const question = questionEl.value.trim() || questionEl.placeholder;
+        const typed = mode === "prompt" ? questionEl.value : drafts.prompt;
+        const question = typed.trim() || PROMPT_PLACEHOLDER;
         if (!code) {
             setStatus("Paste some code first.", true);
             return;
         }
 
+        showTab("camilla");
         // reset UI for a new request
         answerEl.innerHTML = "";
         outputSection.hidden = true;
