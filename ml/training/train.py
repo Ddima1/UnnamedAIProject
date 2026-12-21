@@ -1,7 +1,7 @@
 """
 Prepare debugging examples and train the LoRA language-model adapter.
 
-The script supports a CPU smoke-test mode and a GPU production mode. Data
+🟢 GPU production mode only (CPU smoke-test DEBUG_MODE removed). Data
 splitting, Hugging Face dataset preparation, training, and adapter saving are
 performed when the module is executed.
 """
@@ -31,7 +31,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from debug_samples import get_prompt, BAD_CODE, reward_code_answer
 import random
 
-DEBUG_MODE = False
 SUBSET = None # Change this to None to run on full dataset
 NUM_EPOCHS = 3
 LEARNING_RATE = 2e-4
@@ -69,14 +68,12 @@ if data_path is None:
 
 df = pd.read_parquet(data_path)
 
-if DEBUG_MODE:
-    df = df.sample(n=15000, random_state=42).reset_index(drop=True)
-    print(f"[DEBUG_MODE] Using only {len(df)} rows for a smoke test")
-elif SUBSET:
+if SUBSET:
     df = df.sample(n=SUBSET, random_state=42).reset_index(drop=True)
     print(f"[SUBSET] Using {len(df)} rows for a validation run")
 
-train_df, test_df = train_test_split(df, test_size=0.2 if DEBUG_MODE else 0.1, random_state=42)
+train_df, test_df = train_test_split(df, test_size=0.1,
+                                      random_state=42)
 
 train_split_path = DATA_DIR / "train_split.parquet"
 test_split_path = DATA_DIR / "test_split.parquet"
@@ -123,58 +120,60 @@ def to_hf_dataset(torch_dataset_path, tokenizer, max_length):
 train_dataset = to_hf_dataset(train_split_path, tokenizer, max_length=MAX_LENGTH)
 test_dataset = to_hf_dataset(test_split_path, tokenizer, max_length=MAX_LENGTH)
 
-_grad_accum = 1 if DEBUG_MODE else 8
+_grad_accum = 8
 _steps_per_epoch = max(1, math.ceil(len(train_dataset) / _grad_accum))
 SAVE_STEPS = max(1, _steps_per_epoch // 2)
 print(f"[checkpoints] {_steps_per_epoch} steps/epoch -> saving every {SAVE_STEPS} steps (~half epoch) + daily + on stop")
 
-use_cuda = not DEBUG_MODE and torch.cuda.is_available()
+use_cuda = torch.cuda.is_available()
 
 if MLFLOW_CONNECTION:
     training_args = SFTConfig(
         output_dir=str(ARTIFACTS_DIR / "checkpoints"),
-        num_train_epochs=1 if DEBUG_MODE else NUM_EPOCHS,
+        num_train_epochs=NUM_EPOCHS,
         per_device_train_batch_size=1,
-        gradient_accumulation_steps=1 if DEBUG_MODE else 8,
+        gradient_accumulation_steps=_grad_accum,
         learning_rate=LEARNING_RATE,
         lr_scheduler_type="cosine_with_min_lr",
         lr_scheduler_kwargs={"min_lr_rate": 0.1},
-        warmup_ratio=0.03,
+        warmup_steps=0.03,
         weight_decay=0.01,
         max_grad_norm=1.0,
-        logging_steps=1 if DEBUG_MODE else 10,
+        logging_steps=10,
         eval_strategy="epoch",
-        save_strategy="no" if DEBUG_MODE else "steps",
+        save_strategy="steps",
         save_steps=SAVE_STEPS,
         save_total_limit=None,
         max_length=MAX_LENGTH,
         bf16=False,
-        fp16=False,
-        use_cpu=DEBUG_MODE,
+        fp16=True,
+        optim="paged_adamw_8bit",
+        use_cpu=False,
         dataloader_pin_memory=use_cuda,
         report_to="mlflow",
     )
 else:
     training_args = SFTConfig(
         output_dir=str(ARTIFACTS_DIR / "checkpoints"),
-        num_train_epochs=1 if DEBUG_MODE else NUM_EPOCHS,
+        num_train_epochs=NUM_EPOCHS,
         per_device_train_batch_size=1,
-        gradient_accumulation_steps=1 if DEBUG_MODE else 8,
+        gradient_accumulation_steps=_grad_accum,
         learning_rate=LEARNING_RATE,
         lr_scheduler_type="cosine_with_min_lr",
         lr_scheduler_kwargs={"min_lr_rate": 0.1},
-        warmup_ratio=0.03,
+        warmup_steps=0.03,
         weight_decay=0.01,
         max_grad_norm=1.0,
-        logging_steps=1 if DEBUG_MODE else 10,
+        logging_steps=10,
         eval_strategy="epoch",
-        save_strategy="no" if DEBUG_MODE else "steps",
+        save_strategy="steps",
         save_steps=SAVE_STEPS,
         save_total_limit=None,
         max_length=MAX_LENGTH,
         bf16=False,
-        fp16=False,
-        use_cpu=DEBUG_MODE,
+        fp16=True,
+        optim="paged_adamw_8bit", 
+        use_cpu=False,
         dataloader_pin_memory=use_cuda,
         report_to="none",
     )
@@ -296,13 +295,10 @@ except BaseException:
     run_status_file.write_text("crashed")
     raise
 
-if not DEBUG_MODE:
-    print("Saving")
-    adapter_dir = str(ARTIFACTS_DIR / "final_adapter")
-    model.save_pretrained(adapter_dir)
-    tokenizer.save_pretrained(adapter_dir)
-    print(f"Saved LoRA adapter to {adapter_dir}")
-else:
-    print("[DEBUG_MODE] Skipping adapter save — this was a smoke test, not a real run")
+print("Saving")
+adapter_dir = str(ARTIFACTS_DIR / "final_adapter")
+model.save_pretrained(adapter_dir)
+tokenizer.save_pretrained(adapter_dir)
+print(f"Saved LoRA adapter to {adapter_dir}")
 
 run_status_file.write_text("stopped" if _STOP_REQUESTED["flag"] else "complete")

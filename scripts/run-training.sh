@@ -1,25 +1,57 @@
 #!/usr/bin/env bash
-set -euo pipefail   # stop on the first failure
+# run_training.sh -- build datasets (if missing) + run the Camilla SFT.
+#   bash run_training.sh            # fresh run (default)
+#   bash run_training.sh --resume   # continue the latest checkpoint
+#   tmux new -s train 'bash run_training.sh'   # for the multi-day job
+set -euo pipefail
 
-PROJECT="$HOME/UnnamedAIProject"
-DATA_DIR="$PROJECT/data"
+# resolve repo root from THIS script's location (works on laptop + GPUServer)
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT="$(cd "$SCRIPT_DIR/.." && pwd)"
+DATA_DIR="$PROJECT/data"; ARTIFACTS="$PROJECT/artifacts"
+CKPT_DIR="$ARTIFACTS/checkpoints"; LOG_DIR="$ARTIFACTS/logs"
 
-# Activate the venv so python3 has pandabs/torch/etc.
-if [[ -d "$PROJECT/venv" ]]; then
-  source "$PROJECT/venv/bin/activate"
-elif [[ -d "$PROJECT/.venv" ]]; then
-  source "$PROJECT/.venv/bin/activate"
+RESUME=0
+for a in "$@"; do case "$a" in
+  --resume) RESUME=1 ;; --fresh) RESUME=0 ;;
+  *) echo "[warn] unknown flag ignored: $a" ;;
+esac; done
+echo "[env] project: $PROJECT"
+
+set +u
+if   [[ -d "$PROJECT/venv"  ]]; then source "$PROJECT/venv/bin/activate"
+elif [[ -d "$PROJECT/.venv" ]]; then source "$PROJECT/.venv/bin/activate"
+else echo "No venv at $PROJECT/venv or $PROJECT/.venv — run setup_env.sh first" >&2; exit 1
+fi
+set -u
+echo "[env] python: $(command -v python3) ($(python3 --version 2>&1))"
+
+# Docker reward sandbox (train.py compiles model output in gcc:13) — non-fatal
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  docker image inspect gcc:13 >/dev/null 2>&1 || docker pull gcc:13 \
+    || echo "[warn] couldn't pull gcc:13 — debug_reward will be skipped"
 else
-  echo "No venv found at $PROJECT/venv or $PROJECT/.venv" >&2; exit 1
+  echo "[warn] docker unavailable — training runs, but debug_reward won't be logged"
 fi
 
-# --- Build datasets, but only if the output parquet is missing ---
-if [[ ! -f "$DATA_DIR/debug_explain_pairs_combined.parquet" ]]; then
-  python3 "$PROJECT/ml/data/tensor-cs.py"
+[[ -f "$DATA_DIR/debug_explain_pairs_combined.parquet" ]] || python3 "$PROJECT/ml/data/tensor-cs.py"
+# NOTE: engineering_math is for the Math/Eng adapter — train.py does NOT use it.
+[[ -f "$DATA_DIR/engineering_math_combined.parquet" ]] || python3 "$PROJECT/ml/data/tensor-engineering.py"
+
+# 7B base => old 3B checkpoints are INCOMPATIBLE. Fresh (default) archives them so
+# train.py starts clean and never blocks on its interactive resume prompt.
+if [[ "$RESUME" -eq 1 ]]; then
+  export AUTO_RESUME=1; echo "[ckpt] --resume: resuming latest checkpoint if present"
+else
+  unset AUTO_RESUME || true
+  if [[ -d "$CKPT_DIR" ]] && compgen -G "$CKPT_DIR/checkpoint-*" >/dev/null; then
+    BACKUP="$ARTIFACTS/checkpoints_backup_$(date +%Y%m%d_%H%M%S)"
+    echo "[ckpt] fresh run — moving existing checkpoints to $BACKUP"
+    mkdir -p "$BACKUP" && mv "$CKPT_DIR"/checkpoint-* "$BACKUP"/
+  fi
 fi
 
-if [[ ! -f "$DATA_DIR/engineering_math_combined.parquet" ]]; then
-  python3 "$PROJECT/ml/data/tensor-engineering.py"
-fi
-
-python3 "$PROJECT/ml/training/train.py"
+mkdir -p "$LOG_DIR"
+LOG="$LOG_DIR/train_$(date +%Y%m%d_%H%M%S).log"
+echo "[train] starting — logging to $LOG"
+python3 "$PROJECT/ml/training/train.py" 2>&1 | tee "$LOG"  # 🟢 was `tee "$LOG"c` (stray "c" wrote the log to train_*.logc)

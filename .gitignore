@@ -32,7 +32,6 @@ bin/
 /artifacts/
 /working-models/
 /.idea/
-/scripts/auto-export.sh
 /serve-rs/target/
 /serve-rs/target/
 /.claude/

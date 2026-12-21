@@ -255,11 +255,5 @@ These are standing instructions for anyone (human or agent) editing this project
 AI agents and programs may update this section with bugs to allow the programmer(s) to log issues suggested by the AI. 
 Do not readd issues if removed.
 
-- `ml/training/train_grpo.py` sets `NUM_GENERATIONS = 8`; §5.4 specifies `num_generations=4`. 8 raises VRAM use on the 8 GB RTX 2060. <!-- 🟢 logged spec/code mismatch; closed the comment so the next item renders -->
-- `ml/models/merge_adapter.py` hardcodes `ADAPTER` and `OUT` to GPUServer paths (`/home/monica/UnnamedAIProject/checkpoints/checkpoint-34104` and `.../merged-camilla`). §6 says `ADAPTER` should point at `artifacts/grpo_adapter` (or `final_adapter`) and the output should go to `artifacts/merged-camilla`. <!-- 🟢 moved out of the broken comment onto its own line -->
-
-- TODO: Let the user either paste code or pick a file/directory from its location on their machine. <!-- 🟢 user-requested TODO -->
-- TODO: Design a mascot. <!-- 🟢 user-requested TODO -->
-- TODO: Run the HTML UI in its own window as a desktop application instead of a browser tab (see §4.2, Tauri). <!-- 🟢 user-requested TODO -->
 
 ---

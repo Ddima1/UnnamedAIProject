@@ -1,53 +1,50 @@
 #!/usr/bin/env bash
 #
-# watchdog.sh — a deterministic "server manager" for the multi-day training run.
+# watchdog.sh — a deterministic "server manager" for the multi-day training cycle.
 #
 # WHAT IT DOES (polls every $POLL seconds):
-#   * Liveness   : is the `python3 train.py` process still alive?
-#   * Hang check : process alive but GPU stuck at 0% for a while -> likely wedged.
+#   * Liveness   : is the full-cycle orchestrator (run_cycle.sh) still alive?
+#   * Hang check : a training process alive but GPU stuck at 0% for a while -> wedged.
 #   * Disk       : checkpoints volume filling up -> saves will start failing.
 #   * Export     : auto-export.sh hasn't shipped to the laptop in too long.
-#   * Auto-restart: if the run DIED (crash / OOM / power), relaunch it from the
-#                   last checkpoint (headless, via AUTO_RESUME=1), with a cap so a
-#                   deterministic crash doesn't loop forever.
-#   * Alerts     : every event is logged to a file and (optionally) pushed to your
-#                   phone via ntfy.sh.
+#   * Auto-restart: if the CYCLE died (crash / OOM / power), relaunch run_cycle.sh,
+#                   which resumes where it left off (SFT then GRPO), with a crash-loop cap.
+#   * Alerts     : every event is logged and (optionally) pushed to your phone via ntfy.sh.
 #
 # WHAT IT DELIBERATELY DOES NOT DO:
 #   It never deletes checkpoints and never force-kills a *healthy* run. The only
-#   destructive-ish action is restarting a run that is already down. Deterministic
-#   thresholds only — no LLM in the control loop (see the design discussion).
+#   destructive-ish action is restarting a cycle that is already down.
 #
-# HOW IT COORDINATES WITH train.py:
-#   train.py writes artifacts/.run_status = running|complete|stopped|crashed.
-#   - complete  -> run finished on its own; watchdog congratulates + exits.
-#   - stopped   -> you (or this watchdog) interrupted it ON PURPOSE (SIGTERM/Ctrl+C,
-#                  which makes train.py checkpoint first); watchdog does NOT restart.
-#   - crashed / running-but-process-gone -> treated as a crash; auto-restart.
+# COORDINATION (🟢 now at the CYCLE level, not per-script):
+#   run_cycle.sh writes artifacts/.cycle_status = running|complete|failed, because
+#   train_grpo.py writes no status of its own. The old per-process .run_status was
+#   wrong here: SFT finishing wrote "complete" mid-cycle and made the watchdog exit
+#   before GRPO ran.
+#   - complete  -> whole SFT->GRPO cycle finished; watchdog congratulates + exits.
+#   - failed / cycle-process-gone -> treated as a crash; auto-restart (resume).
 #
-# TO STOP TRAINING GRACEFULLY (checkpoint then exit), from anywhere:
-#     kill -TERM "$(pgrep -f 'train\.py')"
-#   train.py catches SIGTERM, writes a checkpoint, sets status=stopped, and this
-#   watchdog then exits without restarting.
+# TO STOP THE CYCLE ON PURPOSE (no restart):
+#     touch ~/UnnamedAIProject/artifacts/.cycle_stop   # 🟢 then kill the tmux session
+#   (delete the file before the next intentional run).
 #
 # TO PAUSE THE WATCHDOG without stopping training:
 #     touch ~/UnnamedAIProject/artifacts/.watchdog_pause      (delete it to resume)
 #
 # USAGE:
 #   chmod +x scripts/watchdog.sh
-#   tmux new -s watchdog                      # keep it in its own session
+#   tmux new -s watchdog
 #   NTFY_TOPIC=my-secret-topic ./scripts/watchdog.sh
-#   (or edit NTFY_TOPIC below)
 
 set -uo pipefail   # NOT -e: a transient check failure must never kill the watchdog
 
 PROJECT="${PROJECT:-$HOME/UnnamedAIProject}"
 VENV="${VENV:-$PROJECT/venv}"
-SESSION="${SESSION:-training}"                 # tmux session the training runs in
-STATUS_FILE="$PROJECT/artifacts/.run_status"   # written by train.py
+SESSION="${SESSION:-training}"                 # tmux session the CYCLE runs in
+CYCLE_STATUS="$PROJECT/artifacts/.cycle_status"   # 🟢 written by run_cycle.sh (was .run_status)
+STOP_FILE="$PROJECT/artifacts/.cycle_stop"        # 🟢 presence = stop on purpose, don't restart
 EXPORT_STATE="$PROJECT/artifacts/.last_exported"  # touched by auto-export.sh on success
 PAUSE_FILE="$PROJECT/artifacts/.watchdog_pause"
-LOG="$PROJECT/logs/watchdog.log"
+LOG="$PROJECT/artifacts/logs/watchdog.log"        # 🟢 artifacts/logs (matches the run scripts)
 RESTART_LOG="$PROJECT/artifacts/.watchdog_restarts"  # timestamps of recent restarts
 
 POLL="${POLL:-120}"                 # seconds between checks
@@ -55,17 +52,16 @@ GPU_IDLE_POLLS="${GPU_IDLE_POLLS:-5}"   # consecutive 0% polls before "hang" ale
 DISK_USED_ALERT="${DISK_USED_ALERT:-90}"  # alert when the volume is >= this % used
 EXPORT_STALE_HRS="${EXPORT_STALE_HRS:-30}"  # alert if no successful export in this many hours
 
-AUTO_RESTART="${AUTO_RESTART:-true}"   # relaunch a dead run from its last checkpoint
+AUTO_RESTART="${AUTO_RESTART:-true}"   # relaunch a dead cycle
 MAX_RESTARTS="${MAX_RESTARTS:-3}"      # ...but no more than this many
 RESTART_WINDOW="${RESTART_WINDOW:-3600}"  # ...within this many seconds (crash-loop guard)
 
 NTFY_TOPIC="${NTFY_TOPIC:-}"           # set to a secret ntfy.sh topic for phone pushes; empty = log only
 
-mkdir -p "$PROJECT/logs"
+mkdir -p "$PROJECT/artifacts/logs"     # 🟢 was $PROJECT/logs
 
 # ----------------------------- helpers -----------------------------
 
-# Log to file+stdout and, if configured, push to ntfy.sh.
 notify() {
     local msg="$1"
     local ts; ts="$(date '+%F %T')"
@@ -76,26 +72,25 @@ notify() {
     fi
 }
 
-# PID of the running trainer, empty if none.
-train_pid() { pgrep -f 'python3 .*train\.py' | head -1; }
+# PID of the orchestrator, empty if none.
+cycle_pid() { pgrep -f 'run-cycle\.sh' | head -1; }   # 🟢 supervise the cycle, not a single python  # 🟢 match run-cycle.sh (hyphen), the real filename
 
-# Current GPU utilization (integer %) or empty if nvidia-smi is unavailable.
+# PID of whichever training stage is running (SFT or GRPO), empty if none.
+train_pid() { pgrep -f 'python3 .*train(_grpo)?\.py' | head -1; }   # 🟢 matches train.py AND train_grpo.py
+
 gpu_util() {
     command -v nvidia-smi >/dev/null 2>&1 || { echo ""; return; }
     nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null \
         | head -1 | tr -dc '0-9'
 }
 
-# Percent of the project's disk that is USED (integer).
 disk_used_pct() { df --output=pcent "$PROJECT" 2>/dev/null | tail -1 | tr -dc '0-9'; }
 
-# Hours since the last successful laptop export (-1 if never).
 export_age_hrs() {
     [ -f "$EXPORT_STATE" ] || { echo -1; return; }
     echo $(( ( $(date +%s) - $(stat -c %Y "$EXPORT_STATE") ) / 3600 ))
 }
 
-# Count restarts within RESTART_WINDOW, pruning old entries from the log.
 restart_count_recent() {
     local now cutoff tmp
     now=$(date +%s); cutoff=$((now - RESTART_WINDOW))
@@ -105,15 +100,14 @@ restart_count_recent() {
     wc -l < "$RESTART_LOG" | tr -dc '0-9'
 }
 
-# Relaunch training in its tmux session, resuming from the latest checkpoint.
+# 🟢 Relaunch the whole cycle (resume) in its tmux session — run_cycle.sh skips the
+#    finished SFT stage and continues, instead of blindly restarting train.py.
 restart_training() {
     tmux kill-session -t "$SESSION" 2>/dev/null
     date +%s >> "$RESTART_LOG"
-    local logf="$PROJECT/logs/train_$(date +%Y%m%d_%H%M%S).log"
-    # AUTO_RESUME=1 makes train.py skip its interactive prompt and resume headless.
+    local logf="$PROJECT/artifacts/logs/cycle_$(date +%Y%m%d_%H%M%S).log"
     tmux new-session -d -s "$SESSION" \
-        "cd '$PROJECT/ml/training' && source '$VENV/bin/activate' && \
-         AUTO_RESUME=1 python3 train.py 2>&1 | tee -a '$logf'"
+        "cd '$PROJECT' && bash scripts/run-cycle.sh 2>&1 | tee -a '$logf'"  # 🟢 launch run-cycle.sh (hyphen); run_cycle.sh does not exist
 }
 
 idle_count=0
@@ -130,22 +124,30 @@ while true; do
         sleep "$POLL"; continue
     fi
 
-    pid="$(train_pid)"
-    status="$(cat "$STATUS_FILE" 2>/dev/null || echo unknown)"
+    cpid="$(cycle_pid)"                               # 🟢 is the cycle orchestrator alive?
+    tpid="$(train_pid)"
+    cstatus="$(cat "$CYCLE_STATUS" 2>/dev/null || echo unknown)"
 
-    if [ -n "$pid" ]; then
-        util="$(gpu_util)"
-        if [[ "$util" =~ ^[0-9]+$ ]]; then
-            if [ "$util" -eq 0 ]; then
-                idle_count=$((idle_count + 1))
-            else
-                idle_count=0; hang_alerted=0
+    if [ -n "$cpid" ]; then
+        # ===== cycle in progress: health checks =====
+        # 🟢 Only run the GPU-hang check when a training python is actually up
+        #    (between SFT and GRPO there's a brief gap with no python -> not a hang).
+        if [ -n "$tpid" ]; then
+            util="$(gpu_util)"
+            if [[ "$util" =~ ^[0-9]+$ ]]; then
+                if [ "$util" -eq 0 ]; then
+                    idle_count=$((idle_count + 1))
+                else
+                    idle_count=0; hang_alerted=0
+                fi
+                if [ "$idle_count" -ge "$GPU_IDLE_POLLS" ] && [ "$hang_alerted" -eq 0 ]; then
+                    notify "⚠️ PID $tpid alive but GPU 0% for ~$((GPU_IDLE_POLLS*POLL/60)) min — possible hang/stall"
+                    hang_alerted=1
+                fi
             fi
-            if [ "$idle_count" -ge "$GPU_IDLE_POLLS" ] && [ "$hang_alerted" -eq 0 ]; then
-                notify "⚠️ PID $pid alive but GPU 0% for ~$((GPU_IDLE_POLLS*POLL/60)) min — possible hang/stall"
-                hang_alerted=1
-            fi
-        fi   # (no nvidia-smi -> skip GPU check silently)
+        else
+            idle_count=0; hang_alerted=0             # 🟢 reset between stages
+        fi
 
         # --- disk pressure ---
         used="$(disk_used_pct)"; used="${used:-0}"
@@ -164,25 +166,26 @@ while true; do
         fi
 
     else
-        # ===== training is NOT running: decide what to do =====
-        case "$status" in
+        # ===== the cycle is NOT running: decide what to do =====
+        if [ -f "$STOP_FILE" ]; then                  # 🟢 intentional stop
+            notify "⏸ cycle stopped on purpose (.cycle_stop present) — not restarting, watchdog exiting"
+            exit 0
+        fi
+        case "$cstatus" in
             complete)
-                notify "✅ training complete (status=complete) — watchdog exiting"
+                notify "✅ full cycle complete (status=complete) — watchdog exiting"
                 exit 0 ;;
-            stopped)
-                notify "⏸ training stopped on purpose (status=stopped) — not restarting, watchdog exiting"
-                exit 0 ;;
-            *)  # crashed, or "running" but the process vanished (OOM-kill / power / hard kill)
+            *)  # failed, or "running" but the orchestrator vanished (OOM-kill / power / hard kill)
                 if [ "$AUTO_RESTART" != "true" ]; then
-                    notify "❌ training is DOWN (status=$status) and AUTO_RESTART is off — not restarting"
+                    notify "❌ cycle is DOWN (status=$cstatus) and AUTO_RESTART is off — not restarting"
                     exit 1
                 fi
                 recent="$(restart_count_recent)"
                 if [ "${recent:-0}" -ge "$MAX_RESTARTS" ]; then
-                    notify "❌ training DOWN (status=$status); ${recent} restarts in <$((RESTART_WINDOW/60))min — giving up (crash loop). Fix it and clear $RESTART_LOG."
+                    notify "❌ cycle DOWN (status=$cstatus); ${recent} restarts in <$((RESTART_WINDOW/60))min — giving up (crash loop). Fix it and clear $RESTART_LOG."
                     exit 1
                 fi
-                notify "❌ training DOWN (status=$status) — auto-restarting from last checkpoint (restart #$((recent+1)))"
+                notify "❌ cycle DOWN (status=$cstatus) — auto-restarting run-cycle.sh (restart #$((recent+1)))"
                 restart_training
                 idle_count=0; hang_alerted=0          # reset health state for the fresh process
                 sleep 30                               # let it spin up before the next poll

@@ -24,7 +24,7 @@ bash scripts/setup_env.sh [--recreate] [--cpu] [--with-llama] [--with-vllm]   # 
 bash scripts/run-training.sh          # builds missing parquet datasets, then runs SFT (ml/training/train.py)
 python3 ml/training/train_grpo.py     # stage 2 GRPO; requires artifacts/final_adapter + Docker gcc:13 image
 python3 ml/training/debug_samples.py  # self-test of the reward function (local gcc backend); expect 1.0 / -1.0 lines
-python3 ml/models/merge_adapter.py    # merge adapter into fp16 base (edit ADAPTER/OUT paths first — hardcoded GPUServer paths)
+python3 ml/models/merge_adapter.py    # merge artifacts/grpo_adapter (else final_adapter) into fp16 base → artifacts/merged-camilla  🟢 paths are repo-relative now
 bash scripts/run-camilia.sh           # interactive CLI chat against artifacts/camilla-q4.gguf (ml/models/chat.py)
 bash scripts/watchdog.sh              # supervise training, auto-restart with AUTO_RESUME=1, ntfy alerts via NTFY_TOPIC
 

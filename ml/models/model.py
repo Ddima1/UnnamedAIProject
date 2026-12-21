@@ -88,4 +88,7 @@ for buf in model.buffers():
         buf.data = buf.data.to(compute_dtype)
 
 if not INFERENCE:
+    for p in model.parameters():  #
+        if p.requires_grad and p.dtype != torch.float32:
+            p.data = p.data.float()
     model.print_trainable_parameters()
