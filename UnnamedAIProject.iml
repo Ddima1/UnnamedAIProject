@@ -17,6 +17,7 @@
       <excludeFolder url="file://$MODULE_DIR$/backend/checkpoints" />
       <excludeFolder url="file://$MODULE_DIR$/.idea" />
       <excludeFolder url="file://$MODULE_DIR$/serve-rs/target" />
+      <excludeFolder url="file://$MODULE_DIR$/.claude" />
     </content>
     <orderEntry type="inheritedJdk" />
     <orderEntry type="sourceFolder" forTests="false" />
