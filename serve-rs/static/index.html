@@ -21,7 +21,18 @@
             <div class="tip">Tip: Use <span>Tab</span> to indent inside the editor · Press <span>Ctrl+Enter</span> to run.</div>
         </div>
         <div class="ascii-mascot" aria-hidden="true">
-            <!-- TODO: ADD MASCOT -->
+            <!-- ██ dark green, ▒▒ light green, ░░ yellow eye -->
+            <pre class="mascot-art">
+  <span class="m-light">▒▒</span><span class="m-dark">██</span>        <span class="m-dark">██</span>
+<span class="m-light">▒▒</span><span class="m-eye">░░</span><span class="m-light">▒▒</span>    <span class="m-dark">████████</span>
+<span class="m-light">▒▒▒▒</span><span class="m-dark">████</span><span class="m-light">▒▒▒▒▒▒</span>  <span class="m-light">▒▒▒▒</span>
+<span class="m-light">▒▒▒▒</span>              <span class="m-light">▒▒</span><span class="m-dark">██</span>
+      <span class="m-light">▒▒</span>        <span class="m-light">▒▒▒▒</span><span class="m-dark">██</span>
+    <span class="m-dark">████</span><span class="m-light">▒▒</span><span class="m-dark">██</span><span class="m-light">▒▒</span><span class="m-dark">██████</span>
+    <span class="m-light">▒▒</span>    <span class="m-dark">████</span>
+    <span class="m-light">▒▒</span><span class="m-dark">██</span>    <span class="m-dark">██</span><span class="m-light">▒▒</span>
+    <span class="m-light">▒▒▒▒</span><span class="m-dark">████</span><span class="m-light">▒▒▒▒</span>
+      <span class="m-light">▒▒▒▒▒▒▒▒</span></pre>
         </div>
     </header>
 
@@ -70,28 +81,28 @@
             </div>
 
             <div id="panel-camilla" class="tab-panel" role="tabpanel" aria-labelledby="tab-camilla">
-            <!-- Idle placeholder until the first request -->
-            <div id="idle" class="idle-line">
-                <span class="tree-connector">⎿</span> waiting for input…
-            </div>
-
-            <!-- Status / Animated Spinner -->
-            <div id="status-row" class="spinner-row" hidden>
-                <span class="spinner-glyph" id="spinner-glyph">✻</span>
-                <p id="status" class="status"></p>
-            </div>
-
-            <!-- Streaming Output Section -->
-            <section class="tui-section output-section" id="output-section" hidden>
-                <div class="tool-call-line">
-                    <span class="bullet-ok">●</span>
-                    <label for="answer" class="tool-name">Camilla</label><span class="tool-arg">(analysis_stream)</span>
+                <!-- Idle placeholder until the first request -->
+                <div id="idle" class="idle-line">
+                    <span class="tree-connector">⎿</span> waiting for input…
                 </div>
-                <div class="tree-wrapper">
-                    <span class="tree-connector">⎿</span>
-                    <div id="answer" aria-live="polite"></div>
+
+                <!-- Status / Animated Spinner -->
+                <div id="status-row" class="spinner-row" hidden>
+                    <span class="spinner-glyph" id="spinner-glyph">✻</span>
+                    <p id="status" class="status"></p>
                 </div>
-            </section>
+
+                <!-- Streaming Output Section -->
+                <section class="tui-section output-section" id="output-section" hidden>
+                    <div class="tool-call-line">
+                        <span class="bullet-ok">●</span>
+                        <label for="answer" class="tool-name">Camilla</label><span class="tool-arg">(analysis_stream)</span>
+                    </div>
+                    <div class="tree-wrapper">
+                        <span class="tree-connector">⎿</span>
+                        <div id="answer" aria-live="polite"></div>
+                    </div>
+                </section>
             </div> <!-- end of Camilla panel -->
 
             <div id="panel-terminal" class="tab-panel" role="tabpanel" aria-labelledby="tab-terminal" hidden>
