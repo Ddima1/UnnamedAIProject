@@ -224,6 +224,8 @@ main.workspace {
 .editor-box {
     flex: 1;
     display: flex;
+    overflow: auto;
+    min-height: 160px;
     background-color: var(--term-surface);
     border: 1px solid var(--term-border);
     border-radius: var(--radius);
@@ -236,11 +238,11 @@ main.workspace {
 
 textarea#code {
     width: 100%;
-    flex: 1;
-    min-height: 160px;
     background: transparent;
     border: none;
-    color: var(--ansi-white);
+    color: transparent;
+    caret-color: var(--ansi-white);
+    overflow: hidden;
     font-family: var(--font-mono);
     font-size: 13px;
     line-height: 1.5;
@@ -277,10 +279,12 @@ textarea#code::placeholder {
 }
 
 textarea#question {
-    flex: 1;
+    width: 100%;   /* 🟢 was flex: 1; the wrapper .hl-input now takes the row space */
     background: transparent;
     border: none;
-    color: var(--ansi-white);
+    color: transparent;   /* 🟢 was var(--ansi-white): coloured layer shows through */
+    caret-color: var(--ansi-white);   /* 🟢 */
+    scrollbar-width: none;   /* 🟢 a scrollbar would narrow only the textarea and break the alignment */
     font-family: var(--font-mono);
     font-size: 13.5px;
     outline: none;
@@ -294,6 +298,32 @@ textarea#question {
 }
 
 textarea#question::placeholder { color: var(--ansi-dim); }
+textarea#question::-webkit-scrollbar { display: none; }   /* 🟢 same, for WebKit/Chromium */
+
+/* Syntax-highlight layers: a coloured <pre> stacked under each transparent textarea */   /* 🟢 */
+.hl-field { display: grid; min-width: 0; }   /* 🟢 one grid cell, both layers in it */
+.hl-field > * { grid-area: 1 / 1; }   /* 🟢 stack the <pre> and the <textarea> */
+.hl-code { flex: 1; align-self: flex-start; min-height: 100%; }   /* 🟢 fills the Buffer box, grows with long code */
+.hl-input { flex: 1; }   /* 🟢 takes the prompt row space the textarea used to */
+.hl-layer {   /* 🟢 must match its textarea's text metrics exactly */
+    margin: 0;   /* 🟢 */
+    pointer-events: none;   /* 🟢 clicks go to the textarea on top */
+    white-space: pre-wrap;   /* 🟢 same wrapping as the textareas */
+    overflow-wrap: anywhere;   /* 🟢 */
+    color: var(--ansi-white);   /* 🟢 plain (unhighlighted) text */
+    border: 0;   /* 🟢 */
+    background: transparent;   /* 🟢 */
+}   /* 🟢 */
+.hl-layer code { font: inherit; background: none; padding: 0; display: inline; white-space: inherit; }   /* 🟢 undo highlight.js block styles */
+.hl-code .hl-layer {   /* 🟢 = textarea#code */
+    font-family: var(--font-mono); font-size: 13px; line-height: 1.5; padding: 6px 8px; tab-size: 4;   /* 🟢 */
+}   /* 🟢 */
+.hl-input .hl-layer {   /* 🟢 = textarea#question */
+    font-family: var(--font-mono); font-size: 13.5px; line-height: 1.45; padding: 2px 0;   /* 🟢 */
+    max-height: 9em; overflow: hidden;   /* 🟢 scrolled by script in step with the textarea */
+}   /* 🟢 */
+.hl-tick { color: var(--ansi-dim); }   /* 🟢 the backticks around `code` in prompts */
+textarea#code::selection, textarea#question::selection { background: rgba(106, 155, 204, 0.35); color: transparent; }   /* 🟢 selection still visible over transparent text */
 
 textarea#code {
     white-space: pre-wrap;

@@ -52,8 +52,11 @@
                 <div class="tree-wrapper">
                     <span class="tree-connector">⎿</span>
                     <div class="editor-box">
+                        <div class="hl-field hl-code">
+                            <pre class="hl-layer" aria-hidden="true"><code id="code-hl"></code></pre>
                         <textarea id="code" spellcheck="false" rows="10" autocomplete="off" autocorrect="off" autocapitalize="off"
                                   placeholder="def add(a, b)&#10;    return a + b"></textarea>
+                        </div>
                     </div>
                 </div>
             </section>
@@ -67,7 +70,10 @@
                 <div class="prompt-box" id="input-box">
                     <button id="mode-toggle" type="button" title="Switch to command mode" aria-label="Input mode: prompt. Switch to command mode">prompt ⇄</button>
                     <span class="prompt-symbol" id="input-symbol">&gt;</span>
+                    <div class="hl-field hl-input">
+                        <pre class="hl-layer" aria-hidden="true"><code id="question-hl"></code></pre>
                     <textarea id="question" rows="1" placeholder="What is wrong with this code and why?" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+                    </div>
                     <button id="ask">Run ↵</button>
                 </div>
             </section>
@@ -136,15 +142,65 @@
     const outputSection   = document.getElementById("output-section");
     const idleEl          = document.getElementById("idle");
 
-    // --- Language selector
+    // Language selector
     const langButtons = document.querySelectorAll(".lang-option");
     langButtons.forEach((btn) => btn.addEventListener("click", () => {
         langButtons.forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+        highlightBuffer();
+        highlightQuestion();
     }));
     function selectedLanguage() {
         return document.querySelector('.lang-option[aria-pressed="true"]').dataset.lang;
     }
-    const themeBtn        = document.getElementById("theme-toggle");
+    // --- Syntax highlighting for the Buffer and the prompt/command box (highlight.js, vendored in static/)
+    const codeHlEl = document.getElementById("code-hl");
+    const questionHlEl = document.getElementById("question-hl");
+    const editorBox = codeEl.closest(".editor-box");
+    const escapeHtml = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const hlLanguage = () => (selectedLanguage() === "python" ? "python" : "c");
+    function highlightAs(text, lang) {
+        return window.hljs ? hljs.highlight(text, { language: lang, ignoreIllegals: true }).value : escapeHtml(text);
+    }
+    function highlightBuffer() {
+        codeHlEl.innerHTML = highlightAs(codeEl.value, hlLanguage()) + "\n";
+        codeEl.style.height = "auto";
+        codeEl.style.height = Math.max(codeEl.scrollHeight, editorBox.clientHeight) + "px";
+    }
+    function highlightCommand(text) {
+        let first = true;
+        return text.replace(/("[^"]*"?|'[^']*'?|\s+|[^\s"']+)/g, (tok) => {
+            if (/^\s+$/.test(tok)) return tok;
+            const esc = escapeHtml(tok);
+            if (first) { first = false; return '<span class="hljs-keyword">' + esc + "</span>"; }
+            if (/^["']/.test(tok)) return '<span class="hljs-string">' + esc + "</span>";
+            if (/^-./.test(tok)) return '<span class="hljs-attr">' + esc + "</span>";
+            if (/[\/\\~]|^\./.test(tok)) return '<span class="hljs-title">' + esc + "</span>";
+            return esc;
+        });
+    }
+    function highlightPrompt(text) {
+        return text.split(/(`[^`]*`?)/).map((part) => {
+            if (!part.startsWith("`")) return escapeHtml(part);
+            const inner = part.slice(1, part.endsWith("`") && part.length > 1 ? -1 : undefined);
+            const close = part.length > 1 && part.endsWith("`") ? "`" : "";
+            return '<span class="hl-tick">`</span>' + highlightAs(inner, hlLanguage()) + (close && '<span class="hl-tick">`</span>');
+        }).join("");
+    }
+    function highlightQuestion() {
+        const text = questionEl.value;
+        questionHlEl.innerHTML = (mode === "command" ? highlightCommand(text) : highlightPrompt(text)) + "\n";
+        questionHlEl.parentElement.scrollTop = questionEl.scrollTop;
+    }
+    const textareaValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+    Object.defineProperty(codeEl, "value", {
+        get() { return textareaValue.get.call(this); },
+        set(v) { textareaValue.set.call(this, v); highlightBuffer(); },
+    });
+    codeEl.addEventListener("input", highlightBuffer);
+    new ResizeObserver(highlightBuffer).observe(editorBox);
+    questionEl.addEventListener("input", highlightQuestion);
+    questionEl.addEventListener("scroll", () => { questionHlEl.parentElement.scrollTop = questionEl.scrollTop; });
+    const themeBtn = document.getElementById("theme-toggle");
 
     // --- Theme toggle (dark ↔ eggshell), remembered across visits ---
     function applyTheme(theme) {
@@ -331,6 +387,7 @@
         modeBtn.textContent = cmd ? "cmd ⇄" : "prompt ⇄";
         modeBtn.title = cmd ? "Switch to prompt mode" : "Switch to command mode";
         modeBtn.setAttribute("aria-label", "Input mode: " + mode + ". " + modeBtn.title);
+        highlightQuestion();
         questionEl.focus();
     }
     modeBtn.addEventListener("click", () => {
@@ -369,7 +426,7 @@
     const setQuestionValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
     Object.defineProperty(questionEl, "value", {
         get() { return Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").get.call(this); },
-        set(v) { setQuestionValue.call(this, v); fitQuestion(); },
+        set(v) { setQuestionValue.call(this, v); fitQuestion(); highlightQuestion(); },
     });
     questionEl.addEventListener("keydown", (e) => {
         if (mode === "prompt" && e.key === "Enter" && !e.ctrlKey && !e.metaKey) e.preventDefault();
@@ -467,10 +524,13 @@
                 div.textContent = part;
                 answerEl.appendChild(div);
             } else {
+                const fence = part.match(/^([a-zA-Z0-9+#]*)\n/);   // 🟢 ```c / ```python … names the language
+                const lang = fence && fence[1].toLowerCase();   // 🟢
                 const code = part.replace(/^[a-zA-Z0-9+#]*\n/, "");
                 const pre = document.createElement("pre");
                 pre.className = "code";
                 const node = document.createElement("code");
+                if (lang && window.hljs && hljs.getLanguage(lang)) node.className = "language-" + lang;   // 🟢 otherwise highlight.js auto-detects
                 node.textContent = code;
                 pre.appendChild(node);
                 answerEl.appendChild(pre);
