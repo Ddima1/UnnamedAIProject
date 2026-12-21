@@ -1,7 +1,7 @@
 mod parse_command;
 
 use std::path::PathBuf;
-use axum::{routing::post, Router, Json, response::Response, body::Body};
+use axum::{routing::{get, post}, Router, Json, response::Response, body::Body};
 use serde::{Deserialize, Serialize};
 use tower_http::services::ServeDir;
 use futures_util::StreamExt;
@@ -73,6 +73,7 @@ pub fn router(static_dir: impl Into<PathBuf>) -> Router {
     Router::new()
         .route("/ask", post(ask))
         .route("/command", post(parse_command::command))
+        .route("/pwd", get(parse_command::pwd))
         .fallback_service(ServeDir::new(static_dir.into()))
 }
 

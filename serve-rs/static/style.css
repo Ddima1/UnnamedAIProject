@@ -162,6 +162,18 @@ main.workspace {
     color: var(--ansi-gray);
 }
 
+.pwd {   /**/
+    color: var(--ansi-dim);
+    font-size: 11.5px;
+    margin-left: 6px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pwd[hidden] { display: none; }
+
 .lang-select {
     margin-left: auto;
     display: flex;
@@ -238,7 +250,7 @@ textarea#code::placeholder {
     border-radius: var(--radius);
     padding: 3px 4px 3px 8px;
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     gap: 8px;
     transition: border-color 0.15s ease;
 }
@@ -253,7 +265,7 @@ textarea#code::placeholder {
     user-select: none;
 }
 
-input#question {
+textarea#question {
     flex: 1;
     background: transparent;
     border: none;
@@ -261,6 +273,20 @@ input#question {
     font-family: var(--font-mono);
     font-size: 13.5px;
     outline: none;
+    resize: none;
+    line-height: 1.45;
+    padding: 2px 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 9em;
+    overflow-y: auto;
+}
+
+textarea#question::placeholder { color: var(--ansi-dim); }
+
+textarea#code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 button#ask {
@@ -342,7 +368,7 @@ button#mode-toggle:hover { color: var(--ansi-white); border-color: var(--ansi-ca
     font-size: 12.5px;
 }
 
-.term-line { white-space: pre; overflow-x: auto; }
+.term-line { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.45em; }
 .term-cmd { color: var(--ansi-yellow); margin-top: 4px; }
 .term-cmd:first-child { margin-top: 0; }
 .term-out { color: var(--ansi-gray); padding-left: 8px; }
@@ -398,7 +424,12 @@ button#ask:disabled {
     border-radius: var(--radius);
     overflow-x: auto;
     margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
+
+#answer pre.code code { white-space: inherit; display: block; }
+#answer .prose { overflow-wrap: anywhere; }   
 
 #answer pre.code code.hljs {
     background: transparent;

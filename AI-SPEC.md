@@ -255,7 +255,6 @@ These are standing instructions for anyone (human or agent) editing this project
 AI agents and programs may update this section with bugs to allow the programmer(s) to log issues suggested by the AI. 
 Do not readd issues if removed.
 
-- TODO: Let the user either paste code or pick a file/directory from its location on their machine. <!-- 🟢 re-added at the user's request; not yet built -->
 - TODO: Design a mascot. <!-- 🟢 re-added at the user's request; header still has the ADD MASCOT placeholder -->
 
 ### Pipeline issues (web UI → serve-rs → Ollama) <!-- 🟢 new category, found in the 2026-12-21 end-to-end check -->

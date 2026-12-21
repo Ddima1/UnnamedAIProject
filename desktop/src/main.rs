@@ -34,6 +34,10 @@ fn main() {
 
 /// Where the page's files are: the bundled resource dir, or serve-rs/static in a dev checkout.
 fn resolve_static_dir(app: &tauri::App) -> tauri::Result<PathBuf> {
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../serve-rs/static");
+    if cfg!(debug_assertions) && source.join("index.html").exists() {
+        return Ok(source);
+    }
     let bundled = app.path().resolve("static", BaseDirectory::Resource)?;
     if bundled.join("index.html").exists() {
         return Ok(bundled);

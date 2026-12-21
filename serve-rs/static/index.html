@@ -51,17 +51,12 @@
             <section class="tui-section">
                 <div class="tool-call-line">
                     <span id="input-bullet" class="bullet-camilla">●</span>
-                    <label for="question" id="input-label" class="tool-name">Prompt</label><span id="input-arg" class="tool-arg">(query)</span>
+                    <label for="question" id="input-label" class="tool-name">Prompt</label><span id="input-arg" class="tool-arg">(query)</span><span id="pwd" class="pwd" title="Relative /load paths start in this folder"></span>
                 </div>
                 <div class="prompt-box" id="input-box">
                     <button id="mode-toggle" type="button" title="Switch to command mode" aria-label="Input mode: prompt. Switch to command mode">prompt ⇄</button>
                     <span class="prompt-symbol" id="input-symbol">&gt;</span>
-                    <input id="question" type="text"
-                           placeholder="What is wrong with this code and why?"
-                           autocomplete="off"
-                           autocorrect="off"
-                           autocapitalize="off"
-                           spellcheck="false">
+                    <textarea id="question" rows="1" placeholder="What is wrong with this code and why?" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
                     <button id="ask">Run ↵</button>
                 </div>
             </section>
@@ -104,6 +99,7 @@
                     <span class="tree-connector">⎿</span> no commands yet · type /help below
                 </div>
                 <div id="term-log" class="term-log" aria-live="polite"></div>
+                <input type="file" id="load-picker" hidden>
             </div>
         </div> <!-- end right panel -->
     </main>
@@ -182,6 +178,29 @@
     // Commands: slash commands handled in the browser, typed in the shared input box
     const termLogEl  = document.getElementById("term-log");
     const termIdleEl = document.getElementById("term-idle");
+    const loadPicker = document.getElementById("load-picker");
+    const pwdEl = document.getElementById("pwd");
+    fetch("/pwd").then((r) => r.json()).then(({ pwd }) => {
+        pwdEl.textContent = "pwd: " + pwd;
+        pwdEl.title = "Relative /load paths start in " + pwd;
+    }).catch(() => { pwdEl.hidden = true; });
+    const LOADABLE_EXTENSIONS = [".c", ".py"];
+    loadPicker.addEventListener("change", async () => {
+        const file = loadPicker.files[0];
+        if (!file) return;
+        const name = file.name.toLowerCase();
+        if (!LOADABLE_EXTENSIONS.some((ext) => name.endsWith(ext))) {
+            cmdLog("load: file mismatch error: " + file.name + " is not a .c or .py file", true);
+            cmdLog("hint: you can only load files with the supported extensions .c or .py");
+            return;
+        }
+        try {
+            codeEl.value = await file.text();
+            cmdLog("load: loaded " + file.name + " into the Buffer (" + codeEl.value.split("\n").length + " lines)");   // 🟢
+        } catch (err) {
+            cmdLog("load: could not read " + file.name + ": " + err.message, true);
+        }
+    });
     const outputPane = document.querySelector(".pane-output");
     const cmdHistory = [];
     let historyIndex = 0;
@@ -214,6 +233,17 @@
         showTab("terminal");
         outputPane.scrollTop = outputPane.scrollHeight;
     }
+    function termCols() {
+        const probe = document.createElement("span");
+        probe.className = "term-line term-out";
+        probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre;padding:0";
+        probe.textContent = "0".repeat(100);
+        termLogEl.appendChild(probe);
+        const charWidth = probe.getBoundingClientRect().width / 100;
+        probe.remove();
+        const indent = 8;
+        return charWidth > 0 ? Math.floor((termLogEl.clientWidth - indent) / charWidth) : 80;
+    }
     function cmdLog(text, isError = false) {
         if (text) termWrite(text, isError ? "err" : "out");
     }
@@ -231,6 +261,15 @@
             termLogEl.innerHTML = ""; termIdleEl.hidden = false;
         } else if (a.type === "set_theme") {
             if (document.documentElement.dataset.theme !== a.theme) themeBtn.click();
+        } else if (a.type === "set_pwd") {
+            pwdEl.textContent = "pwd: " + a.pwd;
+            pwdEl.title = "Relative /load paths start in " + a.pwd;
+            pwdEl.hidden = false;
+        } else if (a.type === "load_buffer") {
+            codeEl.value = a.content;
+        } else if (a.type === "pick_file") {
+            loadPicker.value = "";
+            loadPicker.click();
         }
     }
 
@@ -244,11 +283,11 @@
             const res = await fetch("/command", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ line: trimmed, tab: fromTab, theme: document.documentElement.dataset.theme }),
+                body: JSON.stringify({ line: trimmed, tab: fromTab, theme: document.documentElement.dataset.theme, cols: termCols() }),   // 🟢 added cols: Terminal width for /ls columns
             });
             if (!res.ok) return cmdLog("server error (" + res.status + ")", true);
             const { output, actions } = await res.json();
-            for (const l of output) cmdLog(l.text, l.kind === "err");
+            for (const l of output) termWrite(l.text, l.kind === "err" ? "err" : "out");
             for (const a of actions) applyAction(a);
         } catch (err) {
             cmdLog("could not reach the server: " + err.message, true);
@@ -310,6 +349,20 @@
         questionEl.value = "";
     }
 
+    function fitQuestion() {
+        questionEl.style.height = "auto";
+        questionEl.style.height = questionEl.scrollHeight + "px";
+    }
+    questionEl.addEventListener("input", fitQuestion);
+    new MutationObserver(fitQuestion).observe(questionEl, { attributes: true, attributeFilter: ["placeholder"] });
+    const setQuestionValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+    Object.defineProperty(questionEl, "value", {
+        get() { return Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").get.call(this); },
+        set(v) { setQuestionValue.call(this, v); fitQuestion(); },
+    });
+    questionEl.addEventListener("keydown", (e) => {
+        if (mode === "prompt" && e.key === "Enter" && !e.ctrlKey && !e.metaKey) e.preventDefault();
+    });
     questionEl.addEventListener("keydown", (e) => {
         if (mode !== "command" || e.ctrlKey || e.metaKey) return;
         if (e.key === "Enter") {
