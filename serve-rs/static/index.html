@@ -4,45 +4,164 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Camilla — Code Debugger · UAIP</title>
+    <link rel="preconnect" href="https://googleapis.com">
+    <link rel="preconnect" href="https://gstatic.com" crossorigin>
+    <link href="https://googleapis.com" rel="stylesheet">
+    <link rel="stylesheet" href="atom-one-dark.min.css">
     <link rel="stylesheet" href="style.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+    <script src="highlight.min.js"></script>
 </head>
 <body>
-<header id="page-header">
-    <h1>Camilla</h1>
-    <p class="sub">Code debugger · Unnamed AI Project</p>
-</header>
+<div class="terminal-viewport">
+    <!-- Header -->
+    <header id="page-header" class="header-bar">
+        <div class="session-meta">
+            <h1>Camilla <span class="header-tag">· UAIP</span></h1>
+            <div class="sub">Mode: <span>Code Debugger</span> · Endpoint: <span>POST /ask</span></div>
+            <div class="tip">Tip: Use <span>Tab</span> to indent inside the editor · Press <span>Ctrl+Enter</span> to run.</div>
+        </div>
+        <div class="ascii-mascot" aria-hidden="true">
+            <!-- TODO: ADD MASCOT -->
+        </div>
+    </header>
 
-<main>
-    <!-- Code -->
-    <label for="code">Code</label>
-    <textarea id="code" spellcheck="false"
-              placeholder="def add(a, b)&#10;    return a + b"></textarea>
+    <main class="workspace">
+        <!-- Left pane: code & question -->
+        <div class="pane pane-input">
+            <!-- Code Input Block -->
+            <section class="tui-section grow">
+                <div class="tool-call-line">
+                    <span class="bullet-cyan">●</span>
+                    <label for="code" class="tool-name">Buffer</label><span class="tool-arg">(source_input)</span>
+                </div>
+                <div class="tree-wrapper">
+                    <span class="tree-connector">⎿</span>
+                    <div class="editor-box">
+                        <textarea id="code" spellcheck="false" rows="10" autocomplete="off" autocorrect="off" autocapitalize="off"
+                                  placeholder="def add(a, b)&#10;    return a + b"></textarea>
+                    </div>
+                </div>
+            </section>
 
-    <!-- Question -->
-    <label for="question">Question</label>
-    <input id="question" type="text"
-           value="What is wrong with this code and why?">
+            <!-- Question Prompt Box -->
+            <section class="tui-section">
+                <div class="tool-call-line">
+                    <span class="bullet-camilla">●</span>
+                    <label for="question" class="tool-name">Prompt</label><span class="tool-arg">(query)</span>
+                </div>
+                <div class="prompt-box">
+                    <span class="prompt-symbol">&gt;</span>
+                    <input id="question" type="text"
+                           placeholder="What is wrong with this code and why?"
+                           autocomplete="off"
+                           autocorrect="off"
+                           autocapitalize="off"
+                           spellcheck="false">
+                    <button id="ask">Run ↵</button>
+                </div>
+            </section>
+        </div> 
 
-    <button id="ask">Ask Camilla</button>
+        <!-- Right pane: TUI-style output -->
+        <div class="pane pane-output" aria-label="Output">
+            <span class="pane-title">output</span>
 
-    <!-- Answer -->
-    <label for="answer">Answer</label>
-    <div id="answer" aria-live="polite"></div>
-    <p id="status" class="status"></p>
-</main>
+            <!-- Idle placeholder until the first request -->
+            <div id="idle" class="idle-line">
+                <span class="tree-connector">⎿</span> waiting for input…
+            </div>
+
+            <!-- Status / Animated Spinner -->
+            <div id="status-row" class="spinner-row" hidden>
+                <span class="spinner-glyph" id="spinner-glyph">✻</span>
+                <p id="status" class="status"></p>
+            </div>
+
+            <!-- Streaming Output Section -->
+            <section class="tui-section output-section" id="output-section" hidden>
+                <div class="tool-call-line">
+                    <span class="bullet-ok">●</span>
+                    <label for="answer" class="tool-name">Camilla</label><span class="tool-arg">(analysis_stream)</span>
+                </div>
+                <div class="tree-wrapper">
+                    <span class="tree-connector">⎿</span>
+                    <div id="answer" aria-live="polite"></div>
+                </div>
+            </section>
+        </div> <!-- end right pane -->
+    </main>
+
+    <footer class="tui-statusbar">
+        <span class="statusbar-left">
+            <span>hljs v11.9.0 · utf-8 stream</span>
+            <button id="theme-toggle" type="button" aria-pressed="false" title="Invert color scheme">◐ light</button> <!-- dark ↔ eggshell toggle -->
+        </span>
+    </footer>
+</div>
 
 <script>
     // --- elements ---
-    const codeEl     = document.getElementById("code");
-    const questionEl = document.getElementById("question");
-    const askBtn     = document.getElementById("ask");
-    const answerEl   = document.getElementById("answer");
-    const statusEl   = document.getElementById("status");
+    const codeEl          = document.getElementById("code");
+    const questionEl      = document.getElementById("question");
+    const askBtn          = document.getElementById("ask");
+    const answerEl        = document.getElementById("answer");
+    const statusEl        = document.getElementById("status");
+    const statusRow       = document.getElementById("status-row");
+    const spinnerGlyph    = document.getElementById("spinner-glyph");
+    const outputSection   = document.getElementById("output-section");
+    const idleEl          = document.getElementById("idle");
+    const themeBtn        = document.getElementById("theme-toggle");
+
+    // --- Theme toggle (dark ↔ eggshell), remembered across visits ---
+    function applyTheme(theme) {
+        const light = theme === "light";
+        document.documentElement.dataset.theme = light ? "light" : "dark";
+        themeBtn.textContent = light ? "◑ dark" : "◐ light";
+        themeBtn.setAttribute("aria-pressed", String(light));
+    }
+    const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
+    const systemTheme = () => (systemDark.matches ? "dark" : "light");
+    applyTheme(localStorage.getItem("camilla-theme") || systemTheme());
+    systemDark.addEventListener("change", () => {
+        if (!localStorage.getItem("camilla-theme")) applyTheme(systemTheme());
+    });   // 🟢
+    themeBtn.addEventListener("click", () => {
+        const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+        localStorage.setItem("camilla-theme", next);
+        const root = document.documentElement;
+        root.classList.add("theme-fading");
+        applyTheme(next);
+        clearTimeout(themeBtn._fadeTimer);
+        themeBtn._fadeTimer = setTimeout(() => root.classList.remove("theme-fading"), 450);
+    });
+
+    // --- ASCII Spinner ---
+    const spinnerFrames = ["·", "✢", "✳", "∗", "✻", "✽"];
+    let frameIndex = 0;
+    setInterval(() => {
+        frameIndex = (frameIndex + 1) % spinnerFrames.length;
+        spinnerGlyph.textContent = spinnerFrames[frameIndex];
+    }, 140);
+
+    function setStatus(msg, isError = false) {
+        statusEl.textContent = msg;
+        statusRow.hidden = !msg;
+        statusRow.classList.toggle("is-error", isError);
+        spinnerGlyph.style.display = isError ? "none" : "inline-block";
+        if (msg) idleEl.hidden = true;
+    }
 
     askBtn.addEventListener("click", askCamilla);
 
+    // Ctrl+Enter / Cmd+Enter shortcut from textarea or input
+    [codeEl, questionEl].forEach((el) => {
+        el.addEventListener("keydown", (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                e.preventDefault();
+                askCamilla();
+            }
+        });
+    });
 
     codeEl.addEventListener("keydown", (e) => {
         if (e.key !== "Tab") return;
@@ -56,17 +175,19 @@
 
     async function askCamilla() {
         const code = codeEl.value.trim();
-        const question = questionEl.value.trim();
-        if (!code) { statusEl.textContent = "Paste some code first."; return; }
+        const question = questionEl.value.trim() || questionEl.placeholder;
+        if (!code) {
+            setStatus("Paste some code first.", true);
+            return;
+        }
 
         // reset UI for a new request
         answerEl.innerHTML = "";
-        statusEl.textContent = "Thinking…";
+        outputSection.hidden = true;
+        setStatus("Pondering...", false);
         askBtn.disabled = true;
 
         try {
-            // POST to the Rust server's /ask route.
-            // NOTE: field names must match the AskRequest struct in serve-rs/src/main.rs.
             const res = await fetch("/ask", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -74,16 +195,15 @@
             });
 
             if (!res.ok || !res.body) {
-                statusEl.textContent = "Server error (" + res.status + ").";
+                setStatus("Server error (" + res.status + ").", true);
                 askBtn.disabled = false;
                 return;
             }
 
-            // The Rust server already extracts the model's text and streams it as
-            // plain UTF-8 tokens, so we just decode and append as they arrive.
             const reader  = res.body.getReader();
             const decoder = new TextDecoder();
-            statusEl.textContent = "";
+            setStatus("");
+            outputSection.hidden = false;
             let buffer = "";
             while (true) {
                 const { done, value } = await reader.read();
@@ -92,7 +212,7 @@
                 renderAnswer(buffer);
             }
         } catch (err) {
-            statusEl.textContent = "Could not reach the model: " + err.message;
+            setStatus("Could not reach the model: " + err.message, true);
         } finally {
             askBtn.disabled = false;
         }
@@ -100,16 +220,16 @@
 
     function renderAnswer(text) {
         answerEl.innerHTML = "";
-        const parts = text.split("```");      // even index = prose, odd index = code
+        const parts = text.split("```");
         parts.forEach((part, i) => {
-            if (i % 2 === 0) {                 // prose segment
-                if (!part.trim()) return;      // skip blank gaps between blocks
+            if (i % 2 === 0) {
+                if (!part.trim()) return;
                 const div = document.createElement("div");
                 div.className = "prose";
-                div.textContent = part;        // textContent, so model output can't inject HTML
+                div.textContent = part;
                 answerEl.appendChild(div);
-            } else {                           // code segment
-                const code = part.replace(/^[a-zA-Z0-9+#]*\n/, "");  // drop an optional language tag / leading newline
+            } else {
+                const code = part.replace(/^[a-zA-Z0-9+#]*\n/, "");
                 const pre = document.createElement("pre");
                 pre.className = "code";
                 const node = document.createElement("code");
