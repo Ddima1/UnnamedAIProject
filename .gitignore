@@ -35,3 +35,8 @@ bin/
 /serve-rs/target/
 /serve-rs/target/
 /.claude/
+# 🟢 Python bytecode: never commit (CLAUDE.md, Git section)
+__pycache__/
+# 🟢 Tauri desktop app: build output and generated capability schemas
+/desktop/target/
+/desktop/gen/

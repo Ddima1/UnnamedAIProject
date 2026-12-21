@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Validate before saying a task is done: `bash -n <script>` for shell, `python3 -m py_compile <file>` for Python.
 - "framework" means skeleton code plus comments. "script" or "program" means complete, working, annotated code.
 
-The spec describes some planned pieces as if they exist (`run_cycle.sh`, `run_grpo.sh`, `CodeDebugDataset.py`, `SPEC.md`). Check the actual tree before you rely on one. `scripts/auto-export.sh` is real but gitignored, so it lives only on GPUServer.
+The spec describes some planned pieces as if they exist (`CodeDebugDataset.py`, `SPEC.md`). Check the actual tree before you rely on one. The spec also spells the scripts with underscores (`run_cycle.sh`, `run_grpo.sh`, `run_training.sh`); the real files use hyphens (`scripts/run-cycle.sh`, `scripts/run-grpo.sh`, `scripts/run-training.sh`). <!-- 🟢 run-cycle/run-grpo exist now (merged from main); noted the underscore/hyphen naming --> `scripts/auto-export.sh` is tracked in the repo now, but it only runs on GPUServer. <!-- 🟢 was "real but gitignored, so it lives only on GPUServer"; main un-ignored and committed it -->
 
 ## What this is
 
@@ -31,6 +31,10 @@ bash scripts/watchdog.sh              # supervise training, auto-restart with AU
 # Web UI (Rust): needs Ollama running with a model named "camilla", built from ./Modelfile
 ollama create camilla -f Modelfile
 cd serve-rs && cargo run              # serves static/ + POST /ask on http://127.0.0.1:8080
+
+# Desktop app (Tauri v2): same UI + server in a native window; also needs Ollama + "camilla"   🟢
+# One-time on Fedora: sudo dnf install webkit2gtk4.1-devel librsvg2-devel libappindicator-gtk3-devel libxdo-devel   🟢
+cd desktop && cargo run               # starts serve-rs on a random 127.0.0.1 port and opens a window on it   🟢
 ```
 
 For a quick CPU smoke test of SFT, set `DEBUG_MODE = True` in `ml/training/train.py`. It's a source constant, not a flag: it uses a small subset, 1 epoch, no fp16, and no checkpoint saves.
@@ -51,7 +55,7 @@ The shell scripts other than `setup_env.sh` hardcode `PROJECT="$HOME/UnnamedAIPr
 
 **Prompt format contract.** Every inference path builds the same raw prompt, `### Code:\n…\n\n### Question:\n…\n\n### Answer:\n`, with stop string `### `, temperature 0, and repeat_penalty 1.3. The paths are `chat.py`, `api/server.py` (FastAPI + llama-cpp-python, a stub), `serve-rs/src/main.rs` (axum proxy that streams Ollama NDJSON as plain text), and the `Modelfile`. Keep them in sync with the training data format if it changes.
 
-**Front ends.** `serve-rs/` (axum, serves `serve-rs/static/`) is the active web UI and is being redesigned on branch `ui-redesign`. `frontend/` and the `api/routes`, `api/schema` folders are empty placeholders. The planned desktop app is Tauri + a llama.cpp sidecar (AI-SPEC §4.2).
+**Front ends.** `serve-rs/` (axum, serves `serve-rs/static/`) is the active web UI and is being redesigned on branch `ui-redesign`. `frontend/` and the `api/routes`, `api/schema` folders are empty placeholders. `desktop/` is the Tauri v2 desktop app: it embeds `serve-rs` (now a library, `serve-rs/src/lib.rs`) on a random localhost port and opens a native window on it, so the page and handlers are shared with the browser version; inference still goes to Ollama. The llama.cpp sidecar, first-run model download, and resource governor from AI-SPEC §4.2 are not built yet. <!-- 🟢 was "The planned desktop app is Tauri + a llama.cpp sidecar (AI-SPEC §4.2)." -->
 
 ## Git
 

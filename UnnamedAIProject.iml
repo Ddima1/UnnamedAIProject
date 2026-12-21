@@ -12,12 +12,15 @@
       <sourceFolder url="file://$MODULE_DIR$/serve-rs/static" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/venv/lib/python3.15/site-packages" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/venv/lib64/python3.15/site-packages" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/desktop/icons" type="java-resource" />
+      <sourceFolder url="file://$MODULE_DIR$/desktop/src" isTestSource="false" />
       <excludeFolder url="file://$MODULE_DIR$/.venv" />
       <excludeFolder url="file://$MODULE_DIR$/oldModels" />
       <excludeFolder url="file://$MODULE_DIR$/backend/checkpoints" />
       <excludeFolder url="file://$MODULE_DIR$/.idea" />
       <excludeFolder url="file://$MODULE_DIR$/serve-rs/target" />
       <excludeFolder url="file://$MODULE_DIR$/.claude" />
+      <excludeFolder url="file://$MODULE_DIR$/desktop/target" />
     </content>
     <orderEntry type="inheritedJdk" />
     <orderEntry type="sourceFolder" forTests="false" />

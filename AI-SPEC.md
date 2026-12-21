@@ -257,7 +257,6 @@ Do not readd issues if removed.
 
 - TODO: Let the user either paste code or pick a file/directory from its location on their machine. <!-- 🟢 re-added at the user's request; not yet built -->
 - TODO: Design a mascot. <!-- 🟢 re-added at the user's request; header still has the ADD MASCOT placeholder -->
-- TODO: Run the HTML UI in its own window as a desktop application instead of a browser tab (see §4.2, Tauri). <!-- 🟢 re-added at the user's request; no Tauri project yet -->
 
 ### Pipeline issues (web UI → serve-rs → Ollama) <!-- 🟢 new category, found in the 2026-12-21 end-to-end check -->
 - Ollama has no `camilla` model, so `/ask` can't answer. Fix: `ollama create camilla -f Modelfile` from the repo root. <!-- 🟢 -->
