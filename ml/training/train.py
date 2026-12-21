@@ -80,7 +80,7 @@ test_split_path = DATA_DIR / "test_split.parquet"
 train_df.to_parquet(train_split_path)
 test_df.to_parquet(test_split_path)
 
-MAX_LENGTH = 2048
+MAX_LENGTH = 1024
 
 
 def to_hf_dataset(torch_dataset_path, tokenizer, max_length):
@@ -122,8 +122,8 @@ test_dataset = to_hf_dataset(test_split_path, tokenizer, max_length=MAX_LENGTH)
 
 _grad_accum = 8
 _steps_per_epoch = max(1, math.ceil(len(train_dataset) / _grad_accum))
-SAVE_STEPS = max(1, _steps_per_epoch // 2)
-print(f"[checkpoints] {_steps_per_epoch} steps/epoch -> saving every {SAVE_STEPS} steps (~half epoch) + daily + on stop")
+SAVE_STEPS = 250
+print(f"[checkpoints] {_steps_per_epoch} steps/epoch -> saving every {SAVE_STEPS} steps (~2-3h) + daily + on stop")
 
 use_cuda = torch.cuda.is_available()
 
@@ -143,7 +143,7 @@ if MLFLOW_CONNECTION:
         eval_strategy="epoch",
         save_strategy="steps",
         save_steps=SAVE_STEPS,
-        save_total_limit=None,
+        save_total_limit=8,
         max_length=MAX_LENGTH,
         bf16=False,
         fp16=True,
@@ -168,7 +168,7 @@ else:
         eval_strategy="epoch",
         save_strategy="steps",
         save_steps=SAVE_STEPS,
-        save_total_limit=None,
+        save_total_limit=8,
         max_length=MAX_LENGTH,
         bf16=False,
         fp16=True,
