@@ -1,3 +1,5 @@
+mod parse_command;
+
 use axum::{routing::post, Router, Json, response::Response, body::Body};
 use serde::{Deserialize, Serialize};
 use tower_http::services::ServeDir;
@@ -63,6 +65,7 @@ async fn ask(Json(req): Json<AskRequest>) -> Response {
 async fn main() {
     let app = Router::new()
         .route("/ask", post(ask))
+        .route("/command", post(parse_command::command))
         .fallback_service(ServeDir::new("static"));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:8080").await.unwrap();
     println!("UAIP serving on http://127.0.0.1:8080");
