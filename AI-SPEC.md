@@ -255,5 +255,15 @@ These are standing instructions for anyone (human or agent) editing this project
 AI agents and programs may update this section with bugs to allow the programmer(s) to log issues suggested by the AI. 
 Do not readd issues if removed.
 
+- TODO: Let the user either paste code or pick a file/directory from its location on their machine. <!-- 🟢 re-added at the user's request; not yet built -->
+- TODO: Design a mascot. <!-- 🟢 re-added at the user's request; header still has the ADD MASCOT placeholder -->
+- TODO: Run the HTML UI in its own window as a desktop application instead of a browser tab (see §4.2, Tauri). <!-- 🟢 re-added at the user's request; no Tauri project yet -->
+
+### Pipeline issues (web UI → serve-rs → Ollama) <!-- 🟢 new category, found in the 2026-12-21 end-to-end check -->
+- Ollama has no `camilla` model, so `/ask` can't answer. Fix: `ollama create camilla -f Modelfile` from the repo root. <!-- 🟢 -->
+- `serve-rs/src/main.rs` `ask()` never checks Ollama's HTTP status. An Ollama error (e.g. 404 "model not found") still returns `200 OK` with an empty body, because the error JSON parses as an `OllamaChunk` with an empty `response`, so the page shows a blank answer instead of the error. <!-- 🟢 -->
+- `artifacts/camilla-q4.gguf` is the old 3B model (GGUF header: `size_label` 3.1B, 36 blocks, embedding 2048, Q4_K_M), not 7B. A 7B Q4_K_M would be ~4.7 GB; this file is 1.9 GB. Needs a fresh export from GPUServer. <!-- 🟢 -->
+- `serve-rs/static/` is missing `highlight.min.js` and `atom-one-dark.min.css` (both 404), so answers get no syntax highlighting. The font links point at the bare `https://googleapis.com`, so JetBrains Mono never loads. Both should be vendored locally to meet the offline requirement (§1). <!-- 🟢 -->
+- `api/server.py` is not called by anything (the page and `serve-rs` go straight to Ollama). It reads `payload['language']` but never uses it, and raises `KeyError` if a request has no `language`. <!-- 🟢 -->
 
 ---
