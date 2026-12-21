@@ -1,0 +1,12 @@
+# Built with tauri
+[package]
+name = "camilla-desktop"
+version = "0.1.0"
+edition = "2021"   # Same as the serve-rs
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }   # reads tauri.conf.json on build
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serve-rs = { path = "../serve-rs" }   # same /ask + /command server the browser version uses
