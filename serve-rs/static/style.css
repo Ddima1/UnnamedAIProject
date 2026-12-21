@@ -1,3 +1,9 @@
+/* JetBrains Mono, vendored in fonts/ (SIL OFL 1.1, see fonts/JetBrainsMono-OFL.txt) so the UI works offline */
+@font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400; font-display: swap; src: url(fonts/jetbrains-mono-latin-400-normal.woff2) format('woff2'); }
+@font-face { font-family: 'JetBrains Mono'; font-style: italic; font-weight: 400; font-display: swap; src: url(fonts/jetbrains-mono-latin-400-italic.woff2) format('woff2'); }
+@font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 700; font-display: swap; src: url(fonts/jetbrains-mono-latin-700-normal.woff2) format('woff2'); }
+@font-face { font-family: 'JetBrains Mono'; font-style: italic; font-weight: 700; font-display: swap; src: url(fonts/jetbrains-mono-latin-700-italic.woff2) format('woff2'); }
+
 :root {
     --term-bg: #121211;
     --term-surface: #181816;
@@ -173,7 +179,7 @@ main.workspace {
     color: var(--ansi-gray);
 }
 
-.pwd {   /**/
+.pwd {
     color: var(--ansi-dim);
     font-size: 11.5px;
     margin-left: 6px;
@@ -205,7 +211,7 @@ main.workspace {
 .lang-option:hover { color: var(--ansi-white); }
 .lang-option[aria-pressed="true"] { color: var(--ansi-cyan); border-color: var(--ansi-cyan); }
 .lang-option[aria-pressed="true"] + .lang-option { border-left: 1px solid var(--ansi-cyan); }
-.lang-option + .lang-option[aria-pressed="true"] { border-left: 1px solid var(--ansi-cyan); }   
+.lang-option + .lang-option[aria-pressed="true"] { border-left: 1px solid var(--ansi-cyan); }
 
 /* Tree Connector Wrapper (⎿) */
 .tree-wrapper {
@@ -279,12 +285,12 @@ textarea#code::placeholder {
 }
 
 textarea#question {
-    width: 100%;   /* 🟢 was flex: 1; the wrapper .hl-input now takes the row space */
+    width: 100%;
     background: transparent;
     border: none;
-    color: transparent;   /* 🟢 was var(--ansi-white): coloured layer shows through */
-    caret-color: var(--ansi-white);   /* 🟢 */
-    scrollbar-width: none;   /* 🟢 a scrollbar would narrow only the textarea and break the alignment */
+    color: transparent;
+    caret-color: var(--ansi-white);
+    scrollbar-width: none;
     font-family: var(--font-mono);
     font-size: 13.5px;
     outline: none;
@@ -298,32 +304,32 @@ textarea#question {
 }
 
 textarea#question::placeholder { color: var(--ansi-dim); }
-textarea#question::-webkit-scrollbar { display: none; }   /* 🟢 same, for WebKit/Chromium */
+textarea#question::-webkit-scrollbar { display: none; }
 
-/* Syntax-highlight layers: a coloured <pre> stacked under each transparent textarea */   /* 🟢 */
-.hl-field { display: grid; min-width: 0; }   /* 🟢 one grid cell, both layers in it */
-.hl-field > * { grid-area: 1 / 1; }   /* 🟢 stack the <pre> and the <textarea> */
-.hl-code { flex: 1; align-self: flex-start; min-height: 100%; }   /* 🟢 fills the Buffer box, grows with long code */
-.hl-input { flex: 1; }   /* 🟢 takes the prompt row space the textarea used to */
-.hl-layer {   /* 🟢 must match its textarea's text metrics exactly */
-    margin: 0;   /* 🟢 */
-    pointer-events: none;   /* 🟢 clicks go to the textarea on top */
-    white-space: pre-wrap;   /* 🟢 same wrapping as the textareas */
-    overflow-wrap: anywhere;   /* 🟢 */
-    color: var(--ansi-white);   /* 🟢 plain (unhighlighted) text */
-    border: 0;   /* 🟢 */
-    background: transparent;   /* 🟢 */
-}   /* 🟢 */
-.hl-layer code { font: inherit; background: none; padding: 0; display: inline; white-space: inherit; }   /* 🟢 undo highlight.js block styles */
-.hl-code .hl-layer {   /* 🟢 = textarea#code */
-    font-family: var(--font-mono); font-size: 13px; line-height: 1.5; padding: 6px 8px; tab-size: 4;   /* 🟢 */
-}   /* 🟢 */
-.hl-input .hl-layer {   /* 🟢 = textarea#question */
-    font-family: var(--font-mono); font-size: 13.5px; line-height: 1.45; padding: 2px 0;   /* 🟢 */
-    max-height: 9em; overflow: hidden;   /* 🟢 scrolled by script in step with the textarea */
-}   /* 🟢 */
-.hl-tick { color: var(--ansi-dim); }   /* 🟢 the backticks around `code` in prompts */
-textarea#code::selection, textarea#question::selection { background: rgba(106, 155, 204, 0.35); color: transparent; }   /* 🟢 selection still visible over transparent text */
+/* Syntax-highlight layers: a coloured <pre> stacked under each transparent textarea */
+.hl-field { display: grid; min-width: 0; }
+.hl-field > * { grid-area: 1 / 1; }
+.hl-code { flex: 1; align-self: flex-start; min-height: 100%; }
+.hl-input { flex: 1; }
+.hl-layer {
+    margin: 0;
+    pointer-events: none;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--ansi-white);
+    border: 0;
+    background: transparent;
+}
+.hl-layer code { font: inherit; background: none; padding: 0; display: inline; white-space: inherit; }
+.hl-code .hl-layer {
+    font-family: var(--font-mono); font-size: 13px; line-height: 1.5; padding: 6px 8px; tab-size: 4;
+}
+.hl-input .hl-layer {
+    font-family: var(--font-mono); font-size: 13.5px; line-height: 1.45; padding: 2px 0;
+    max-height: 9em; overflow: hidden;
+}
+.hl-tick { color: var(--ansi-dim); }
+textarea#code::selection, textarea#question::selection { background: rgba(106, 155, 204, 0.35); color: transparent; }
 
 textarea#code {
     white-space: pre-wrap;
@@ -470,7 +476,7 @@ button#ask:disabled {
 }
 
 #answer pre.code code { white-space: inherit; display: block; }
-#answer .prose { overflow-wrap: anywhere; }   
+#answer .prose { overflow-wrap: anywhere; }
 
 #answer pre.code code.hljs {
     background: transparent;
@@ -490,10 +496,6 @@ button#ask:disabled {
     padding: 4px 12px;
 }
 
-.mode-pill {
-    color: var(--ansi-yellow);
-}
-
 .statusbar-left {
     display: flex;
     align-items: center;
@@ -504,7 +506,7 @@ button#theme-toggle {
     background: transparent;
     color: var(--ansi-gray);
     border: 1px solid var(--term-border);
-    border-radius: var(--radius);   
+    border-radius: var(--radius);
     padding: 0 6px;
     font-family: var(--font-mono);
     font-size: 11px;
@@ -528,6 +530,17 @@ button#sync-toggle {
 }
 
 button#sync-toggle:hover { color: var(--ansi-white); border-color: var(--ansi-camilla); }
+
+.statusbar-right { display: flex; align-items: center; }
+a#repo-link {
+    color: var(--ansi-gray);
+    border: 1px solid var(--term-border);
+    border-radius: var(--radius);
+    padding: 0 6px;
+    font-size: 11px;
+    text-decoration: none;
+}
+a#repo-link:hover, a#repo-link:focus-visible { color: var(--ansi-white); border-color: var(--ansi-camilla); }
 button#sync-toggle[aria-pressed="true"] { color: var(--ansi-green); border-color: var(--ansi-green); }
 
 /* Crossfade between schemes; only active briefly after the toggle is clicked */

@@ -4,9 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Camilla — Code Debugger · UAIP</title>
-    <link rel="preconnect" href="https://googleapis.com">
-    <link rel="preconnect" href="https://gstatic.com" crossorigin>
-    <link href="https://googleapis.com" rel="stylesheet">
+    <link rel="icon" href="data:,">
     <link rel="stylesheet" href="atom-one-dark.min.css">
     <link rel="stylesheet" href="style.css">
     <script src="highlight.min.js"></script>
@@ -18,7 +16,7 @@
         <div class="session-meta">
             <h1>Camilla <span class="header-tag">· UAIP</span></h1>
             <div class="sub">Mode: <span>Code Debugger</span> · Endpoint: <span>POST /ask</span></div>
-            <div class="tip">Tip: Use <span>Tab</span> to indent inside the editor · Press <span>Ctrl+Enter</span> to run.</div>
+            <div class="tip">Tip: <span>Tab</span>/<span>Shift+Tab</span> indent in the editor (<span>Esc</span> then <span>Tab</span> to leave) · <span>Ctrl+Enter</span> to run.</div>
         </div>
         <div class="ascii-mascot" aria-hidden="true">
             <!-- ██ dark green, ▒▒ light green, ░░ yellow eye -->
@@ -45,8 +43,8 @@
                     <span class="bullet-cyan">●</span>
                     <label for="code" class="tool-name">Buffer</label><span class="tool-arg">(source_input)</span>
                     <span class="lang-select" role="group" aria-label="Buffer language">
-                        <button type="button" class="lang-option" data-lang="c" aria-pressed="true" title="C">.c</button>
-                        <button type="button" class="lang-option" data-lang="python" aria-pressed="false" title="Python">.py</button>
+                        <button type="button" class="lang-option" data-lang="python" aria-pressed="true" title="Python">.py</button>
+                        <button type="button" class="lang-option" data-lang="c" aria-pressed="false" title="C">.c</button>
                     </span>
                 </div>
                 <div class="tree-wrapper">
@@ -102,7 +100,7 @@
                 <section class="tui-section output-section" id="output-section" hidden>
                     <div class="tool-call-line">
                         <span class="bullet-ok">●</span>
-                        <label for="answer" class="tool-name">Camilla</label><span class="tool-arg">(analysis_stream)</span>
+                        <span class="tool-name">Camilla</span><span class="tool-arg">(analysis_stream)</span>
                     </div>
                     <div class="tree-wrapper">
                         <span class="tree-connector">⎿</span>
@@ -116,7 +114,7 @@
                     <span class="tree-connector">⎿</span> no commands yet · type /help below
                 </div>
                 <div id="term-log" class="term-log" aria-live="polite"></div>
-                <input type="file" id="load-picker" hidden>
+                <input type="file" id="load-picker" accept=".c,.py" hidden>
             </div>
         </div> <!-- end right panel -->
     </main>
@@ -126,6 +124,9 @@
             <span>hljs v11.9.0 · utf-8 stream</span>
             <button id="theme-toggle" type="button" aria-pressed="false" title="Invert color scheme">◐ light</button> <!-- dark ↔ eggshell toggle -->
             <button id="sync-toggle" type="button" aria-pressed="false" title="Link input mode and output tab: prompt ↔ Camilla, command ↔ Terminal">sync</button> <!-- mode/tab sync toggle -->
+        </span>
+        <span class="statusbar-right">
+            <a id="repo-link" href="https://git.monica.rocks/Monica/UnnamedAIProject" target="_blank" rel="noopener noreferrer" title="Source code: git.monica.rocks/Monica/UnnamedAIProject">Repo ↗</a>
         </span>
     </footer>
 </div>
@@ -146,12 +147,19 @@
     const langButtons = document.querySelectorAll(".lang-option");
     langButtons.forEach((btn) => btn.addEventListener("click", () => {
         langButtons.forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+        codeEl.placeholder = BUFFER_PLACEHOLDERS[btn.dataset.lang];
         highlightBuffer();
         highlightQuestion();
     }));
     function selectedLanguage() {
         return document.querySelector('.lang-option[aria-pressed="true"]').dataset.lang;
     }
+    // Example shown in the empty Buffer: the same program in each language
+    const BUFFER_PLACEHOLDERS = {
+        python: "def add(a, b):\n    return a + b",
+        c: "int add(int a, int b) {\n    return a + b;\n}",
+    };
+    codeEl.placeholder = BUFFER_PLACEHOLDERS[selectedLanguage()];
     // --- Syntax highlighting for the Buffer and the prompt/command box (highlight.js, vendored in static/)
     const codeHlEl = document.getElementById("code-hl");
     const questionHlEl = document.getElementById("question-hl");
@@ -263,7 +271,7 @@
         }
         try {
             codeEl.value = await file.text();
-            cmdLog("load: loaded " + file.name + " into the Buffer (" + codeEl.value.split("\n").length + " lines)");   // 🟢
+            cmdLog("load: loaded " + file.name + " into the Buffer (" + codeEl.value.split("\n").length + " lines)");
         } catch (err) {
             cmdLog("load: could not read " + file.name + ": " + err.message, true);
         }
@@ -350,7 +358,7 @@
             const res = await fetch("/command", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ line: trimmed, tab: fromTab, theme: document.documentElement.dataset.theme, cols: termCols() }),   // 🟢 added cols: Terminal width for /ls columns
+                body: JSON.stringify({ line: trimmed, tab: fromTab, theme: document.documentElement.dataset.theme, cols: termCols() }),
             });
             if (!res.ok) return cmdLog("server error (" + res.status + ")", true);
             const { output, actions } = await res.json();
@@ -456,14 +464,39 @@
         });
     });
 
+    // Tab indents, Shift+Tab outdents (every selected line). Esc then Tab moves focus out of the editor.
+    let tabLeaves = false;
+    codeEl.addEventListener("blur", () => { tabLeaves = false; });
     codeEl.addEventListener("keydown", (e) => {
-        if (e.key !== "Tab") return;
+        if (e.key === "Escape") { tabLeaves = true; return; }
+        if (e.key !== "Tab") { if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) tabLeaves = false; return; }
+        if (tabLeaves) { tabLeaves = false; return; }
         e.preventDefault();
         const INDENT = "    ";
+        const text  = codeEl.value;
         const start = codeEl.selectionStart;
         const end   = codeEl.selectionEnd;
-        codeEl.value = codeEl.value.slice(0, start) + INDENT + codeEl.value.slice(end);
-        codeEl.selectionStart = codeEl.selectionEnd = start + INDENT.length;
+        const multiLine = text.slice(start, end).includes("\n");
+        if (!e.shiftKey && !multiLine) {
+            codeEl.value = text.slice(0, start) + INDENT + text.slice(end);
+            codeEl.selectionStart = codeEl.selectionEnd = start + INDENT.length;
+            return;
+        }
+        const lineStart = text.lastIndexOf("\n", start - 1) + 1;
+        const lastPos   = end > start && text[end - 1] === "\n" ? end - 1 : end;
+        const nextBreak = text.indexOf("\n", lastPos);
+        const blockEnd  = nextBreak === -1 ? text.length : nextBreak;
+        const lines = text.slice(lineStart, blockEnd).split("\n");
+        let firstShift = 0, total = 0;
+        const changed = lines.map((line, i) => {
+            const delta = e.shiftKey ? -(line.match(/^ {1,4}|^\t/) || [""])[0].length : INDENT.length;
+            if (i === 0) firstShift = delta;
+            total += delta;
+            return e.shiftKey ? line.slice(-delta) : INDENT + line;
+        }).join("\n");
+        codeEl.value = text.slice(0, lineStart) + changed + text.slice(blockEnd);
+        codeEl.selectionStart = Math.max(lineStart, start + firstShift);
+        codeEl.selectionEnd = Math.max(codeEl.selectionStart, end + total);
     });
 
     async function askCamilla() {
@@ -486,11 +519,12 @@
             const res = await fetch("/ask", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ code, question, language: selectedLanguage() })   // 🟢 send the Buffer's C/Python choice as `language` (read by serve-rs/src/main.rs, which adds it as a first-line comment)
+                body: JSON.stringify({ code, question, language: selectedLanguage() })
             });
 
             if (!res.ok || !res.body) {
-                setStatus("Server error (" + res.status + ").", true);
+                const detail = (await res.text().catch(() => "")).trim();
+                setStatus("Server error (" + res.status + ")" + (detail ? ": " + detail : "."), true);
                 askBtn.disabled = false;
                 return;
             }
@@ -524,13 +558,13 @@
                 div.textContent = part;
                 answerEl.appendChild(div);
             } else {
-                const fence = part.match(/^([a-zA-Z0-9+#]*)\n/);   // 🟢 ```c / ```python … names the language
-                const lang = fence && fence[1].toLowerCase();   // 🟢
+                const fence = part.match(/^([a-zA-Z0-9+#]*)\n/);
+                const lang = fence && fence[1].toLowerCase();
                 const code = part.replace(/^[a-zA-Z0-9+#]*\n/, "");
                 const pre = document.createElement("pre");
                 pre.className = "code";
                 const node = document.createElement("code");
-                if (lang && window.hljs && hljs.getLanguage(lang)) node.className = "language-" + lang;   // 🟢 otherwise highlight.js auto-detects
+                if (lang && window.hljs && hljs.getLanguage(lang)) node.className = "language-" + lang;
                 node.textContent = code;
                 pre.appendChild(node);
                 answerEl.appendChild(pre);

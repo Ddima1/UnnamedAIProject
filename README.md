@@ -25,20 +25,20 @@ LeetCode problems.
 Currently (12/20/2026) we have no models available for download. However, anyone is more than welcome to clone the repo 
 and train their own versions, minding the license.
 
-## Running the desktop app <!-- 🟢 new section: how to launch the Tauri app -->
+## Running the desktop app
 
-The desktop app opens Camilla's UI in its own window. It needs [Ollama](https://ollama.com) installed and a <!-- 🟢 -->
-trained GGUF at `artifacts/camilla-q4.gguf`. From the repo root: <!-- 🟢 -->
+The desktop app opens Camilla's UI in its own window. It needs [Ollama](https://ollama.com) installed and a
+trained GGUF at `artifacts/camilla-q4.gguf`. From the repo root:
 
 ```bash
-ollama create camilla -f Modelfile   # one-time: register the model with Ollama   🟢
-cd desktop && cargo run              # build (first time ~1 min) and open the window   🟢
+ollama create camilla -f Modelfile   # one-time: register the model with Ollama
+cd desktop && cargo run              # build (first time ~1 min) and open the window
 ```
 
-On Fedora, install the system libraries once first: <!-- 🟢 Tauri needs WebKitGTK/GTK dev packages to build -->
+On Fedora, install the system libraries once first:
 
 ```bash
-sudo dnf install webkit2gtk4.1-devel librsvg2-devel libappindicator-gtk3-devel libxdo-devel   # 🟢
+sudo dnf install webkit2gtk4.1-devel librsvg2-devel libappindicator-gtk3-devel libxdo-devel
 ```
 
 ## Contribution

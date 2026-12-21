@@ -15,7 +15,7 @@ struct OllamaOptions { temperature: f32, repeat_penalty: f32 }
 
 // one streamed line from Ollama
 #[derive(Deserialize)]
-struct OllamaChunk { #[serde(default)] response: String }
+struct OllamaChunk { #[serde(default)] response: String, #[serde(default)] error: Option<String> }
 
 async fn ask(Json(req): Json<AskRequest>) -> Response {
     let question = req.question
@@ -42,12 +42,21 @@ async fn ask(Json(req): Json<AskRequest>) -> Response {
         options: OllamaOptions { temperature: 0.0, repeat_penalty: 1.3 },
     };
 
-    let ollama = reqwest::Client::new()
+    let ollama = match reqwest::Client::new()
         .post("http://localhost:11434/api/generate")
         .json(&ollama_req)
         .send()
         .await
-        .expect("Ollama request failed");
+    {
+        Ok(r) => r,
+        Err(e) => return error_response(format!("could not reach Ollama at localhost:11434 ({e}). Is it running?")),
+    };
+    if !ollama.status().is_success() {
+        let status = ollama.status();
+        let body = ollama.text().await.unwrap_or_default();
+        let msg = serde_json::from_str::<OllamaChunk>(&body).ok().and_then(|c| c.error).unwrap_or(body);
+        return error_response(format!("Ollama returned {status}: {msg}"));
+    }
 
     // turn Ollama's NDJSON byte-stream into a stream of plain answer-text chunks
     let stream = ollama.bytes_stream().map(|chunk| {
@@ -57,6 +66,9 @@ async fn ask(Json(req): Json<AskRequest>) -> Response {
         for line in text.lines() {
             if let Ok(c) = serde_json::from_str::<OllamaChunk>(line) {
                 out.push_str(&c.response);
+                if let Some(err) = c.error {
+                    out.push_str(&format!("\n[Ollama error: {err}]"));
+                }
             }
         }
         Ok::<bytes::Bytes, std::io::Error>(bytes::Bytes::from(out))
@@ -65,6 +77,15 @@ async fn ask(Json(req): Json<AskRequest>) -> Response {
     Response::builder()
         .header("Content-Type", "text/plain; charset=utf-8")
         .body(Body::from_stream(stream))
+        .unwrap()
+}
+
+/// 502 Bad Gateway with a plain-text message the page shows to the user.
+fn error_response(msg: String) -> Response {
+    Response::builder()
+        .status(axum::http::StatusCode::BAD_GATEWAY)
+        .header("Content-Type", "text/plain; charset=utf-8")
+        .body(Body::from(msg))
         .unwrap()
 }
 
