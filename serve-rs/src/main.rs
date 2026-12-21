@@ -6,8 +6,7 @@ use tower_http::services::ServeDir;
 use futures_util::StreamExt;
 
 #[derive(Deserialize)]
-struct AskRequest { code: String, question: Option<String> }
-
+struct AskRequest { code: String, question: Option<String>, language: Option<String> }
 #[derive(Serialize)]
 struct OllamaRequest { model: String, prompt: String, raw: bool, stream: bool, options: OllamaOptions }
 #[derive(Serialize)]
@@ -20,11 +19,18 @@ struct OllamaChunk { #[serde(default)] response: String }
 async fn ask(Json(req): Json<AskRequest>) -> Response {
     let question = req.question
         .unwrap_or_else(|| "What is wrong with this code and why?".to_string());
+    let header = match req.language.as_deref() {   // first-line comment naming the language, sent as part of the code
+        Some("python") => "# This is a program in Python\n",
+        Some("c")      => "// This is a program in C\n",
+        _              => "",
+    };
+
     let prompt = format!(
-        "### Code:\n{}\n\n### Question:\n{}\n\n### Answer:\n",
-        req.code, question
-        // change the second element to 'question' in prod else
-        // "What is wrong with this code and why?"
+        "### Code:\n{}{}\n\n### Question:\n{}\n\n### Answer:\n",
+        header, req.code,
+        question
+        // change the second element to 'question' in prod else "What is wrong with this code and
+        // why?"
     );
 
     let ollama_req = OllamaRequest {

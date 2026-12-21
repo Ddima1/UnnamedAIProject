@@ -33,6 +33,10 @@
                 <div class="tool-call-line">
                     <span class="bullet-cyan">●</span>
                     <label for="code" class="tool-name">Buffer</label><span class="tool-arg">(source_input)</span>
+                    <span class="lang-select" role="group" aria-label="Buffer language">
+                        <button type="button" class="lang-option" data-lang="c" aria-pressed="true" title="C">.c</button>
+                        <button type="button" class="lang-option" data-lang="python" aria-pressed="false" title="Python">.py</button>
+                    </span>
                 </div>
                 <div class="tree-wrapper">
                     <span class="tree-connector">⎿</span>
@@ -124,6 +128,15 @@
     const spinnerGlyph    = document.getElementById("spinner-glyph");
     const outputSection   = document.getElementById("output-section");
     const idleEl          = document.getElementById("idle");
+
+    // --- Language selector
+    const langButtons = document.querySelectorAll(".lang-option");
+    langButtons.forEach((btn) => btn.addEventListener("click", () => {
+        langButtons.forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+    }));
+    function selectedLanguage() {
+        return document.querySelector('.lang-option[aria-pressed="true"]').dataset.lang;
+    }
     const themeBtn        = document.getElementById("theme-toggle");
 
     // --- Theme toggle (dark ↔ eggshell), remembered across visits ---
@@ -352,7 +365,7 @@
             const res = await fetch("/ask", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ code, question })
+                body: JSON.stringify({ code, question, language: selectedLanguage() })   // 🟢 send the Buffer's C/Python choice as `language` (read by serve-rs/src/main.rs, which adds it as a first-line comment)
             });
 
             if (!res.ok || !res.body) {

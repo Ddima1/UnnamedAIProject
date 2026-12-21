@@ -162,6 +162,28 @@ main.workspace {
     color: var(--ansi-gray);
 }
 
+.lang-select {
+    margin-left: auto;
+    display: flex;
+}
+
+.lang-option {
+    background: transparent;
+    color: var(--ansi-gray);
+    border: 1px solid var(--term-border);
+    border-radius: var(--radius);
+    padding: 0 6px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    cursor: pointer;
+}
+
+.lang-option + .lang-option { border-left: none; }
+.lang-option:hover { color: var(--ansi-white); }
+.lang-option[aria-pressed="true"] { color: var(--ansi-cyan); border-color: var(--ansi-cyan); }
+.lang-option[aria-pressed="true"] + .lang-option { border-left: 1px solid var(--ansi-cyan); }
+.lang-option + .lang-option[aria-pressed="true"] { border-left: 1px solid var(--ansi-cyan); }   
+
 /* Tree Connector Wrapper (⎿) */
 .tree-wrapper {
     display: flex;
@@ -436,61 +458,61 @@ button#sync-toggle {
 button#sync-toggle:hover { color: var(--ansi-white); border-color: var(--ansi-camilla); }
 button#sync-toggle[aria-pressed="true"] { color: var(--ansi-green); border-color: var(--ansi-green); }
 
-/* Crossfade between schemes; only active briefly after the toggle is clicked */   /* 🟢 */
-html.theme-fading,   /* 🟢 */
-html.theme-fading *,   /* 🟢 */
-html.theme-fading *::before,   /* 🟢 */
-html.theme-fading *::after,   /* 🟢 */
-html.theme-fading *::placeholder {   /* 🟢 */
-    transition: background-color 0.4s ease, color 0.4s ease, border-color 0.4s ease !important;   /* 🟢 overrides per-element hover transitions during the fade */
-}   /* 🟢 */
-
-@media (prefers-reduced-motion: reduce) {   /* 🟢 respect the OS "reduce motion" setting */
-    html.theme-fading, html.theme-fading * { transition: none !important; }   /* 🟢 instant switch */
-}   /* 🟢 */
-
-/* Light (eggshell) scheme: same variable names, inverted values */   /* 🟢 */
-html[data-theme="light"] {   /* 🟢 set by the theme toggle */
-    --term-bg: #f0ead6;   /* 🟢 eggshell */
-    --term-surface: #e8e1ca;   /* 🟢 */
-    --term-elevated: #ece6d0;   /* 🟢 */
-    --term-border: #c9c1a8;   /* 🟢 */
-    --term-statusbar-border: #d6cfb8;   /* 🟢 */
-    --ansi-white: #1e1e1c;   /* 🟢 primary text becomes dark */
-    --ansi-gray: #5c5b56;   /* 🟢 */
-    --ansi-dim: #8a877d;   /* 🟢 */
-    --ansi-green: #4f6b2f;   /* 🟢 darkened for contrast on eggshell */
-    --ansi-red: #a8402f;   /* 🟢 */
-    --ansi-cyan: #2f6a9e;   /* 🟢 */
-    --ansi-yellow: #8a6420;   /* 🟢 */
+/* Crossfade between schemes; only active briefly after the toggle is clicked */
+html.theme-fading,
+html.theme-fading *,
+html.theme-fading *::before,
+html.theme-fading *::after,
+html.theme-fading *::placeholder {
+    transition: background-color 0.4s ease, color 0.4s ease, border-color 0.4s ease !important;
 }
 
-html[data-theme="light"] button#ask:hover:not(:disabled) {   /* 🟢 --ansi-white is dark here, keep light text on the green */
-    color: #f0ead6;   /* 🟢 */
+@media (prefers-reduced-motion: reduce) {
+    html.theme-fading, html.theme-fading * { transition: none !important; }
 }
 
-/* atom-one-dark token colors are too pale on eggshell; use atom-one-light ones */   /* 🟢 */
-html[data-theme="light"] .hljs { color: #383a42; }   /* 🟢 */
-html[data-theme="light"] .hljs-comment,   /* 🟢 */
-html[data-theme="light"] .hljs-quote { color: #a0a1a7; }   /* 🟢 */
-html[data-theme="light"] .hljs-keyword,   /* 🟢 */
-html[data-theme="light"] .hljs-selector-tag { color: #a626a4; }   /* 🟢 */
-html[data-theme="light"] .hljs-string,   /* 🟢 */
-html[data-theme="light"] .hljs-addition { color: #50a14f; }   /* 🟢 */
-html[data-theme="light"] .hljs-number,   /* 🟢 */
-html[data-theme="light"] .hljs-literal,   /* 🟢 */
-html[data-theme="light"] .hljs-type,   /* 🟢 */
-html[data-theme="light"] .hljs-built_in { color: #986801; }   /* 🟢 */
-html[data-theme="light"] .hljs-title,   /* 🟢 */
-html[data-theme="light"] .hljs-section { color: #4078f2; }   /* 🟢 */
-html[data-theme="light"] .hljs-attr,   /* 🟢 */
-html[data-theme="light"] .hljs-variable,   /* 🟢 */
-html[data-theme="light"] .hljs-name { color: #e45649; }   /* 🟢 */
-html[data-theme="light"] .hljs-meta { color: #4078f2; }   /* 🟢 */
-/* Narrow windows: stack the panes */   /* 🟢 */
-@media (max-width: 900px) {   /* 🟢 */
-    body { overflow: auto; height: auto; }   /* 🟢 let the page scroll when stacked */
-    .terminal-viewport { height: auto; min-height: 100vh; }   /* 🟢 */
-    main.workspace { grid-template-columns: minmax(0, 1fr); }   /* 🟢 one column */
-    .pane { overflow: visible; }   /* 🟢 */
+/* Light (eggshell) scheme: same variable names, inverted values */
+html[data-theme="light"] {
+    --term-bg: #f0ead6;
+    --term-surface: #e8e1ca;
+    --term-elevated: #ece6d0;
+    --term-border: #c9c1a8;
+    --term-statusbar-border: #d6cfb8;
+    --ansi-white: #1e1e1c;
+    --ansi-gray: #5c5b56;
+    --ansi-dim: #8a877d;
+    --ansi-green: #4f6b2f;
+    --ansi-red: #a8402f;
+    --ansi-cyan: #2f6a9e;
+    --ansi-yellow: #8a6420;
+}
+
+html[data-theme="light"] button#ask:hover:not(:disabled) {
+    color: #f0ead6;
+}
+
+/* atom-one-dark token colors are too pale on eggshell; use atom-one-light ones */
+html[data-theme="light"] .hljs { color: #383a42; }
+html[data-theme="light"] .hljs-comment,
+html[data-theme="light"] .hljs-quote { color: #a0a1a7; }
+html[data-theme="light"] .hljs-keyword,
+html[data-theme="light"] .hljs-selector-tag { color: #a626a4; }
+html[data-theme="light"] .hljs-string,
+html[data-theme="light"] .hljs-addition { color: #50a14f; }
+html[data-theme="light"] .hljs-number,
+html[data-theme="light"] .hljs-literal,
+html[data-theme="light"] .hljs-type,
+html[data-theme="light"] .hljs-built_in { color: #986801; }
+html[data-theme="light"] .hljs-title,
+html[data-theme="light"] .hljs-section { color: #4078f2; }
+html[data-theme="light"] .hljs-attr,
+html[data-theme="light"] .hljs-variable,
+html[data-theme="light"] .hljs-name { color: #e45649; }
+html[data-theme="light"] .hljs-meta { color: #4078f2; }
+/* Narrow windows: stack the panes */
+@media (max-width: 900px) {
+    body { overflow: auto; height: auto; }
+    .terminal-viewport { height: auto; min-height: 100vh; }
+    main.workspace { grid-template-columns: minmax(0, 1fr); }
+    .pane { overflow: visible; }
 }

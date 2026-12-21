@@ -10,6 +10,7 @@ llm = Llama(model_path=str(MODEL_PATH), n_ctx=4096, n_threads=8)
 
 @app.post("/ask")
 def ask(payload: dict):
+    language = payload['language']
     prompt = f"### Code:\n{payload['code']}\n\n### Question:\n{payload['question']}\n\n### Answer:\n"
     out = llm(prompt, max_tokens=256, temperature=0.0, stop=["### "])
     return {"answer": out["choices"][0]["text"]}
