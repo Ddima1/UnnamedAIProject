@@ -39,7 +39,7 @@ cd desktop && cargo run               # starts serve-rs on a random 127.0.0.1 po
 
 `train.py` is GPU-only: the `DEBUG_MODE` CPU smoke test was removed. For a quick validation run, set `SUBSET` in `ml/training/train.py` to a row count (`None` = full dataset). It's a source constant, not a flag. <!-- 🟢 DEBUG_MODE no longer exists -->
 
-`setup_env.sh`, `run-training.sh`, `run-grpo.sh` and `run-cycle.sh` find the repo root from their own location (`SCRIPT_DIR/..`) and work anywhere. `watchdog.sh`, `auto-export.sh`, `backup-model.sh` and `run-camilia.sh` still hardcode `$HOME/UnnamedAIProject`, which is the GPUServer layout. On this laptop the repo is at `~/Projects/PersonalProjects/UnnamedAIProject`, so those four won't find it here without `PROJECT=...` (watchdog.sh only) or an edit. The Python code finds the repo root from `__file__` and works anywhere. <!-- 🟢 was "the shell scripts other than setup_env.sh hardcode"; the run-* scripts derive the root now -->
+Every script in `scripts/` finds the repo root from its own location (`SCRIPT_DIR/..`), so they work on GPUServer and on this laptop (`~/Projects/PersonalProjects/UnnamedAIProject`) alike; `PROJECT=...` (watchdog.sh) and `PROJECT_ROOT=...` (setup_env.sh) still override it. The Python code finds the repo root from `__file__` and works anywhere. <!-- 🟢 watchdog/auto-export/backup-model/run-camilia/setup_env no longer hardcode $HOME/UnnamedAIProject -->
 
 ## Architecture
 

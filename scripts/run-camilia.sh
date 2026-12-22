@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail   # stop on the first failure
 
-PROJECT="$HOME/UnnamedAIProject"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # 🟢
+PROJECT="$(cd "$SCRIPT_DIR/.." && pwd)"   # 🟢 repo root from this script's location (was $HOME/UnnamedAIProject)
 # MODEL_DIR="$PROJECT/models"
 
 # Activate the venv so python3 has pandabs/torch/etc.

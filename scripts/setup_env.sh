@@ -29,7 +29,8 @@ set -uo pipefail
                                     # here never kills an interactive shell
 
 # ------------------------------- configuration -------------------------------
-PROJECT_ROOT="${PROJECT_ROOT:-$HOME/UnnamedAIProject}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # 🟢 also correct when the script is sourced
+PROJECT_ROOT="${PROJECT_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"   # 🟢 repo root from this script's location (was $HOME/UnnamedAIProject)
 VENV_DIR="${VENV_DIR:-$PROJECT_ROOT/venv}"
 TORCH_INDEX_URL="${TORCH_INDEX_URL:-}"
 DOCKER_IMAGE="gcc:13"
