@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Validate before saying a task is done: `bash -n <script>` for shell, `python3 -m py_compile <file>` for Python.
 - "framework" means skeleton code plus comments. "script" or "program" means complete, working, annotated code.
 
-The spec describes some planned pieces as if they exist (`CodeDebugDataset.py`, `SPEC.md`). Check the actual tree before you rely on one. The spec also spells the scripts with underscores (`run_cycle.sh`, `run_grpo.sh`, `run_training.sh`); the real files use hyphens (`scripts/run-cycle.sh`, `scripts/run-grpo.sh`, `scripts/run-training.sh`). `scripts/auto-export.sh` is tracked in the repo now, but it only runs on GPUServer.
+The spec describes some planned pieces as if they exist (`SPEC.md`). Check the actual tree before you rely on one. The spec also spells the scripts with underscores (`run_cycle.sh`, `run_grpo.sh`, `run_training.sh`); the real files use hyphens (`scripts/run-cycle.sh`, `scripts/run-grpo.sh`, `scripts/run-training.sh`). `scripts/auto-export.sh` is tracked in the repo now, but it only runs on GPUServer. <!-- 🟢 CodeDebugDataset.py removed from the planned-pieces list (it was dead code and is deleted) -->
 
 ## What this is
 

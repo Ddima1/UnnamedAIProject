@@ -94,7 +94,7 @@ fi
 
 # ---------------------------- 5. core deps -----------------------------------
 # Everything imported across model.py, train.py, train_grpo.py, the dataset
-# builders, and CodeDebugDataset.py.
+# builders.   # 🟢 CodeDebugDataset.py removed (dead code)
 CORE=(
   transformers trl peft accelerate   # model + SFT/GRPO trainers + LoRA
   bitsandbytes                       # 4-bit QLoRA (GPU)

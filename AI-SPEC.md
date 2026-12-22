@@ -177,7 +177,7 @@ UnnamedAIProject/
 ├── ml/
 │   ├── models/{model.py, chat.py, merge_adapter.py}
 │   ├── training/{train.py, train_grpo.py, debug_samples.py}
-│   └── data/{tensor-cs.py, tensor-engineering.py, CodeDebugDataset.py}
+│   └── data/{tensor-cs.py, tensor-engineering.py}   🟢 CodeDebugDataset.py removed (dead code)
 ├── scripts/{setup_env.sh, run_training.sh, run_grpo.sh, run_cycle.sh,
 │            auto-export.sh, watchdog.sh, backup-model.sh, llama.cpp/}
 ├── artifacts/   (gitignored: checkpoints, grpo_checkpoints, final_adapter,
@@ -274,7 +274,6 @@ Do not readd issues if removed.
 - The training prompt and the inference prompt differ. `serve-rs` `ask()` puts a language line (`// This is a program in C` / `# This is a program in Python`) at the top of the code, but `tensor-cs.py` and `train.py` never add one, breaking the prompt-format contract. Add the same line in training (the parquet has a `language` column), or drop it from `ask()`. <!-- 🟢 -->
 - The Python rows aren't debugging examples. `tensor-cs.py` uses StackOverflow title + question body as `code` and stamps every row with "What is wrong with this code and why?", so many rows are general Q&A with no code. The C set is not quality-filtered at all (the Python set needs score >= 5). <!-- 🟢 -->
 - `strip_html` (`tensor-cs.py`, `tensor-engineering.py`) deletes `<pre>/<code>` tags without keeping line breaks and only decodes `&lt; &gt; &amp;`, so `&quot;`, `&#39;` etc. stay in the training text. Use `html.unescape` and keep code blocks fenced. <!-- 🟢 -->
-- `ml/data/CodeDataset.py` (`CodeDebugDataset`) is unused by `train.py`, and its labels don't mask padding. Delete it or make `train.py` use it. <!-- 🟢 -->
 
 ### Server (serve-rs) <!-- 🟢 -->
 - `ask()` (`serve-rs/src/lib.rs`) drops tokens. It parses each network chunk with `text.lines()` and has no carry-over buffer, so an NDJSON line split across two chunks fails to parse and is lost. `from_utf8_lossy` per chunk can also break a multi-byte character at a chunk edge. Buffer the bytes and only parse complete lines. <!-- 🟢 -->
