@@ -17,7 +17,7 @@ Camilla, a local, offline code-debugging assistant. Qwen2.5-Coder-7B-Instruct is
 
 ## Commands
 
-There is no test suite, linter, or CI. Python runs from `venv/` (Python 3.12).
+There is no test suite, linter, or CI. Python runs from `venv/`. `setup_env.sh` prefers Python 3.12 (the GPUServer venv); the laptop venv is Python 3.15 with CPU-only torch and no trl or llama-cpp-python, so training runs only on GPUServer and `chat.py` needs `setup_env.sh --with-llama` first. <!-- 🟢 was "(Python 3.12)", which only matches GPUServer -->
 
 ```bash
 bash scripts/setup_env.sh [--recreate] [--cpu] [--with-llama] [--with-vllm]   # build/verify venv; `source` it to also activate
@@ -37,9 +37,9 @@ cd serve-rs && cargo run              # serves static/ + POST /ask on http://127
 cd desktop && cargo run               # starts serve-rs on a random 127.0.0.1 port and opens a window on it
 ```
 
-For a quick CPU smoke test of SFT, set `DEBUG_MODE = True` in `ml/training/train.py`. It's a source constant, not a flag: it uses a small subset, 1 epoch, no fp16, and no checkpoint saves.
+`train.py` is GPU-only: the `DEBUG_MODE` CPU smoke test was removed. For a quick validation run, set `SUBSET` in `ml/training/train.py` to a row count (`None` = full dataset). It's a source constant, not a flag. <!-- 🟢 DEBUG_MODE no longer exists -->
 
-The shell scripts other than `setup_env.sh` hardcode `PROJECT="$HOME/UnnamedAIProject"`, which is the GPUServer layout. On this laptop the repo is at `~/Projects/PersonalProjects/UnnamedAIProject`, so they won't find it here without `PROJECT=...` (watchdog.sh) or an edit. The Python code finds the repo root from `__file__` and works anywhere.
+`setup_env.sh`, `run-training.sh`, `run-grpo.sh` and `run-cycle.sh` find the repo root from their own location (`SCRIPT_DIR/..`) and work anywhere. `watchdog.sh`, `auto-export.sh`, `backup-model.sh` and `run-camilia.sh` still hardcode `$HOME/UnnamedAIProject`, which is the GPUServer layout. On this laptop the repo is at `~/Projects/PersonalProjects/UnnamedAIProject`, so those four won't find it here without `PROJECT=...` (watchdog.sh only) or an edit. The Python code finds the repo root from `__file__` and works anywhere. <!-- 🟢 was "the shell scripts other than setup_env.sh hardcode"; the run-* scripts derive the root now -->
 
 ## Architecture
 
@@ -55,7 +55,7 @@ The shell scripts other than `setup_env.sh` hardcode `PROJECT="$HOME/UnnamedAIPr
 
 **Prompt format contract.** Every inference path builds the same raw prompt, `### Code:\n…\n\n### Question:\n…\n\n### Answer:\n`, with stop string `### `, temperature 0, and repeat_penalty 1.3. The paths are `chat.py`, `serve-rs/src/lib.rs` `ask()` (axum proxy that streams Ollama NDJSON as plain text, and returns 502 with Ollama's error message if Ollama is down or fails), and the `Modelfile`. `ask()` also prepends a first-line language comment (`// This is a program in C` / `# This is a program in Python`) to the code from the page's `.c`/`.py` selector. Keep them in sync with the training data format if it changes.
 
-**Front ends.** `serve-rs/` (axum, serves `serve-rs/static/`) is the active web UI and is being redesigned on branch `ui-redesign`. The page is fully offline: highlight.js 11.9.0 (`highlight.min.js`, `atom-one-dark.min.css`) and JetBrains Mono (`fonts/`, SIL OFL) are vendored in `serve-rs/static/`, with their licenses alongside. The Buffer and the prompt/command box get live syntax highlighting from a coloured `<pre>` layered under each transparent textarea, so their font, size, padding and wrapping must stay identical. Commands (`/help`, `/load`, `/pwd`, `/cd`, `/ls`, …) are parsed in Rust in `serve-rs/src/parse_command.rs`. `frontend/` and the `api/routes`, `api/schema` folders are empty placeholders (the unused FastAPI stub `api/server.py` was deleted). `desktop/` is the Tauri v2 desktop app: it embeds `serve-rs` (now a library, `serve-rs/src/lib.rs`) on a random localhost port and opens a native window on it, so the page and handlers are shared with the browser version; inference still goes to Ollama. The llama.cpp sidecar, first-run model download, and resource governor from AI-SPEC §4.2 are not built yet.
+**Front ends.** `serve-rs/` (axum, serves `serve-rs/static/`) is the active web UI (the `ui-redesign` work is merged into `main`). <!-- 🟢 was "being redesigned on branch ui-redesign"; that branch is merged and gone locally --> The page is fully offline: highlight.js 11.9.0 (`highlight.min.js`, `atom-one-dark.min.css`) and JetBrains Mono (`fonts/`, SIL OFL) are vendored in `serve-rs/static/`, with their licenses alongside. The Buffer and the prompt/command box get live syntax highlighting from a coloured `<pre>` layered under each transparent textarea, so their font, size, padding and wrapping must stay identical. Commands (`/help`, `/load`, `/pwd`, `/cd`, `/ls`, …) are parsed in Rust in `serve-rs/src/parse_command.rs`. `frontend/` holds the old static project-info page, which nothing serves. The `api/routes` and `api/schema` folders are empty placeholders (the unused FastAPI stub `api/server.py` was deleted). <!-- 🟢 frontend/ is not empty --> `desktop/` is the Tauri v2 desktop app: it embeds `serve-rs` (now a library, `serve-rs/src/lib.rs`) on a random localhost port and opens a native window on it, so the page and handlers are shared with the browser version; inference still goes to Ollama. The llama.cpp sidecar, first-run model download, and resource governor from AI-SPEC §4.2 are not built yet.
 
 ## Git
 
