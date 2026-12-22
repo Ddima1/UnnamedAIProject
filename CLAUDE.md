@@ -60,3 +60,15 @@ Every script in `scripts/` finds the repo root from its own location (`SCRIPT_DI
 ## Git
 
 Push over HTTPS to `git.monica.rocks`. SSH doesn't work because the host is behind Cloudflare, which also caps pushes at ~100 MB. Never commit checkpoints, GGUFs, datasets, or `__pycache__`.
+
+## Notes for future agents <!-- 🟢 new section: notes logged by agents for later sessions -->
+
+- **Branches.** `training-pipeline-fixes` was cut from `main`. `data-fixes` and `training-fixes` are its sub-branches and merge back into it, not into `main`. Data issues are worked on `data-fixes`, training issues on `training-fixes`. <!-- 🟢 branch workflow -->
+- **Pushing.** Agent sessions have no stored git credentials for `git.monica.rocks`, so `git push` fails with "could not read Username" (the `!` prefix fails too, since it has no TTY). Commit when asked, then tell the user to push. <!-- 🟢 agents can't push -->
+- **🟢 exemptions last one prompt.** When the user says a change needs no green markers, that applies to that prompt only. The convention itself stays. <!-- 🟢 one-prompt exemption is not a policy change -->
+- **Decided by design: don't re-add these to §9.** The stopped-SFT run saving `final_adapter` (it keeps progress after crashes or graceful stops). `MAX_LENGTH = 1024` (the GPUServer OOM fix). The Python dataset rows being StackOverflow Q&A rather than strict debugging pairs (LeetCode-style data comes later). Gitignored `__pycache__` files. <!-- 🟢 user decisions from past sessions -->
+- **Open §9 decision.** `ask()` prepends a language comment to the code, but the training data has no such line. The user hasn't chosen yet whether to add it in training (from the `language` column) or drop it from `ask()`. Ask before changing either side. <!-- 🟢 pending user choice -->
+- **Dataset rebuild pending.** `strip_html` in `tensor-cs.py` / `tensor-engineering.py` now fences `<pre><code>` blocks and decodes all entities (commit ff54d1d), but the committed `data/debug_explain_pairs_combined.parquet` (~82 MB) predates it. Delete and regenerate it on GPUServer before the next SFT run. Check that the new file stays under Cloudflare's ~100 MB push cap. <!-- 🟢 parquet is stale after strip_html fix -->
+- **Testing on the laptop.** The laptop venv has no trl, transformers or llama-cpp, so the data and training scripts can't be imported here. To test a single function, extract it with `ast` and run it on sample input. Use `py_compile` for the whole file. <!-- 🟢 how to test without training deps -->
+- **Auto mode blocks** running vendored third-party JS (e.g. `highlight.min.js`) in node, and headless browser renders. Don't work around a block. Validate with `node --check` on extracted page JS and `cargo build`, and ask the user to check the UI visually (`cd desktop && cargo run`). <!-- 🟢 known auto-mode limits -->
+- **Selective commits.** When unrelated work is uncommitted, stage only the requested files or hunks, so other changes stay out of the commit. <!-- 🟢 keep commits scoped -->
