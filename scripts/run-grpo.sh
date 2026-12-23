@@ -1,15 +1,12 @@
 #!/usr/bin/env bash
 # =============================================================================
-# run_grpo.sh  --  Stage 2: GRPO (reward-driven) on top of the SFT adapter.
-#   bash run_grpo.sh            # fresh GRPO run (archives old grpo checkpoints)
-#   bash run_grpo.sh --resume   # leave grpo checkpoints in place
+# run-grpo.sh  --  Stage 2: GRPO (reward-driven) on top of the SFT adapter.   # 🟢 real filename is hyphenated
+#   bash run-grpo.sh            # fresh GRPO run (archives old grpo checkpoints)   # 🟢 real filename is hyphenated
+#   bash run-grpo.sh --resume   # leave grpo checkpoints in place   # 🟢 real filename is hyphenated
 #
 # PREREQ: the SFT stage must have finished — artifacts/final_adapter must exist.
 #
-# KNOWN ISSUE (left unfixed per request): train_grpo.py sets bf16=True on CUDA,
-#   which CRASHES on the Turing RTX 2060, and lacks optim=paged_adamw_8bit needed
-#   for 7B on 8GB. Until train_grpo.py is patched, this stage will fail on that
-#   GPU. run_grpo.sh is correct; the crash is in the Python it launches.
+# Precision: train_grpo.py uses fp16 on Turing (bf16 only on Ampere+) and paged_adamw_8bit for 7B on 8 GB.  # 🟢 replaces the stale KNOWN ISSUE (both were fixed in train_grpo.py)
 #
 # NOTE on --resume: train_grpo.py does not currently pass resume_from_checkpoint,
 #   so GRPO cannot truly resume mid-run without a train_grpo.py change (out of

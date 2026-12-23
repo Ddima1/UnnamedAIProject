@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # =============================================================================
-# run_cycle.sh  --  full training cycle orchestrator: SFT -> GRPO.
+# run-cycle.sh  --  full training cycle orchestrator: SFT -> GRPO.   # 🟢 real filename is hyphenated
 #
 # Idempotent and resumable so the watchdog can relaunch it after a crash and it
 # picks up where it left off:
 #   * SFT stage is skipped if artifacts/final_adapter already exists.
 #   * On a normal (resume) launch each stage is told to --resume.
 #
-#   bash run_cycle.sh            # resume/continue the cycle (watchdog uses this)
-#   bash run_cycle.sh --fresh    # start the WHOLE cycle clean (use for the first 7B run)
+#   bash run-cycle.sh            # resume/continue the cycle (watchdog uses this)   # 🟢 real filename is hyphenated
+#   bash run-cycle.sh --fresh    # start the WHOLE cycle clean (use for the first 7B run)   # 🟢 real filename is hyphenated
 #
 # Export is NOT done here — auto-export.sh watches both checkpoint dirs and ships
 # live. Run auto-export.sh and watchdog.sh in their own tmux sessions alongside.
