@@ -2,7 +2,8 @@
 set -uo pipefail   # NOT -e: we want to survive transient failures and keep looping
 
 # ---------------- config ----------------
-PROJECT="$HOME/UnnamedAIProject"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # 🟢
+PROJECT="$(cd "$SCRIPT_DIR/.." && pwd)"   # 🟢 repo root from this script's location (was $HOME/UnnamedAIProject)
 CKPT_DIR="$PROJECT/artifacts/checkpoints"          # where train.py saves checkpoint-* (SFT)
 GRPO_CKPT_DIR="$PROJECT/artifacts/grpo_checkpoints" # 🟢 where train_grpo.py saves checkpoint-* (GRPO) — watch both stages live
 LLAMA="$PROJECT/scripts/llama.cpp"

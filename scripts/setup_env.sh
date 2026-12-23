@@ -29,7 +29,8 @@ set -uo pipefail
                                     # here never kills an interactive shell
 
 # ------------------------------- configuration -------------------------------
-PROJECT_ROOT="${PROJECT_ROOT:-$HOME/UnnamedAIProject}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # 🟢 also correct when the script is sourced
+PROJECT_ROOT="${PROJECT_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"   # 🟢 repo root from this script's location (was $HOME/UnnamedAIProject)
 VENV_DIR="${VENV_DIR:-$PROJECT_ROOT/venv}"
 TORCH_INDEX_URL="${TORCH_INDEX_URL:-}"
 DOCKER_IMAGE="gcc:13"
@@ -94,7 +95,7 @@ fi
 
 # ---------------------------- 5. core deps -----------------------------------
 # Everything imported across model.py, train.py, train_grpo.py, the dataset
-# builders, and CodeDebugDataset.py.
+# builders.   # 🟢 CodeDebugDataset.py removed (dead code)
 CORE=(
   transformers trl peft accelerate   # model + SFT/GRPO trainers + LoRA
   bitsandbytes                       # 4-bit QLoRA (GPU)

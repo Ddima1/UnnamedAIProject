@@ -3,11 +3,11 @@
 # watchdog.sh — a deterministic "server manager" for the multi-day training cycle.
 #
 # WHAT IT DOES (polls every $POLL seconds):
-#   * Liveness   : is the full-cycle orchestrator (run_cycle.sh) still alive?
+#   * Liveness   : is the full-cycle orchestrator (run-cycle.sh) still alive?   # 🟢 real filename is hyphenated
 #   * Hang check : a training process alive but GPU stuck at 0% for a while -> wedged.
 #   * Disk       : checkpoints volume filling up -> saves will start failing.
 #   * Export     : auto-export.sh hasn't shipped to the laptop in too long.
-#   * Auto-restart: if the CYCLE died (crash / OOM / power), relaunch run_cycle.sh,
+#   * Auto-restart: if the CYCLE died (crash / OOM / power), relaunch run-cycle.sh,   # 🟢 real filename is hyphenated
 #                   which resumes where it left off (SFT then GRPO), with a crash-loop cap.
 #   * Alerts     : every event is logged and (optionally) pushed to your phone via ntfy.sh.
 #
@@ -16,7 +16,7 @@
 #   destructive-ish action is restarting a cycle that is already down.
 #
 # COORDINATION (🟢 now at the CYCLE level, not per-script):
-#   run_cycle.sh writes artifacts/.cycle_status = running|complete|failed, because
+#   run-cycle.sh writes artifacts/.cycle_status = running|complete|failed, because   # 🟢 real filename is hyphenated
 #   train_grpo.py writes no status of its own. The old per-process .run_status was
 #   wrong here: SFT finishing wrote "complete" mid-cycle and made the watchdog exit
 #   before GRPO ran.
@@ -24,11 +24,11 @@
 #   - failed / cycle-process-gone -> treated as a crash; auto-restart (resume).
 #
 # TO STOP THE CYCLE ON PURPOSE (no restart):
-#     touch ~/UnnamedAIProject/artifacts/.cycle_stop   # 🟢 then kill the tmux session
+#     touch <repo>/artifacts/.cycle_stop   # 🟢 then kill the tmux session  # 🟢 <repo> = this repo, wherever it is checked out
 #   (delete the file before the next intentional run).
 #
 # TO PAUSE THE WATCHDOG without stopping training:
-#     touch ~/UnnamedAIProject/artifacts/.watchdog_pause      (delete it to resume)
+#     touch <repo>/artifacts/.watchdog_pause      (delete it to resume)   # 🟢 was ~/UnnamedAIProject
 #
 # USAGE:
 #   chmod +x scripts/watchdog.sh
@@ -37,10 +37,11 @@
 
 set -uo pipefail   # NOT -e: a transient check failure must never kill the watchdog
 
-PROJECT="${PROJECT:-$HOME/UnnamedAIProject}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # 🟢
+PROJECT="${PROJECT:-$(cd "$SCRIPT_DIR/.." && pwd)}"   # 🟢 repo root from this script's location (was $HOME/UnnamedAIProject); PROJECT=... still overrides
 VENV="${VENV:-$PROJECT/venv}"
 SESSION="${SESSION:-training}"                 # tmux session the CYCLE runs in
-CYCLE_STATUS="$PROJECT/artifacts/.cycle_status"   # 🟢 written by run_cycle.sh (was .run_status)
+CYCLE_STATUS="$PROJECT/artifacts/.cycle_status"   # 🟢 written by run-cycle.sh (was .run_status)  # 🟢 hyphenated filename
 STOP_FILE="$PROJECT/artifacts/.cycle_stop"        # 🟢 presence = stop on purpose, don't restart
 EXPORT_STATE="$PROJECT/artifacts/.last_exported"  # touched by auto-export.sh on success
 PAUSE_FILE="$PROJECT/artifacts/.watchdog_pause"
@@ -100,7 +101,7 @@ restart_count_recent() {
     wc -l < "$RESTART_LOG" | tr -dc '0-9'
 }
 
-# 🟢 Relaunch the whole cycle (resume) in its tmux session — run_cycle.sh skips the
+# 🟢 Relaunch the whole cycle (resume) in its tmux session — run-cycle.sh skips the  # 🟢 hyphenated filename
 #    finished SFT stage and continues, instead of blindly restarting train.py.
 restart_training() {
     tmux kill-session -t "$SESSION" 2>/dev/null

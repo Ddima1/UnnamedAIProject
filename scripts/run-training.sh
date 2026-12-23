@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# run_training.sh -- build datasets (if missing) + run the Camilla SFT.
-#   bash run_training.sh            # fresh run (default)
-#   bash run_training.sh --resume   # continue the latest checkpoint
-#   tmux new -s train 'bash run_training.sh'   # for the multi-day job
+# run-training.sh -- build datasets (if missing) + run the Camilla SFT.   # 🟢 real filename is hyphenated
+#   bash run-training.sh            # fresh run (default)   # 🟢 real filename is hyphenated
+#   bash run-training.sh --resume   # continue the latest checkpoint   # 🟢 real filename is hyphenated
+#   tmux new -s train 'bash run-training.sh'   # for the multi-day job   # 🟢 real filename is hyphenated
 set -euo pipefail
 
 # resolve repo root from THIS script's location (works on laptop + GPUServer)
@@ -35,8 +35,7 @@ else
 fi
 
 [[ -f "$DATA_DIR/debug_explain_pairs_combined.parquet" ]] || python3 "$PROJECT/ml/data/tensor-cs.py"
-# NOTE: engineering_math is for the Math/Eng adapter — train.py does NOT use it.
-[[ -f "$DATA_DIR/engineering_math_combined.parquet" ]] || python3 "$PROJECT/ml/data/tensor-engineering.py"
+# engineering_math_combined.parquet is no longer built here: train.py doesn't use it (run ml/data/tensor-engineering.py by hand for the Math/Eng adapter)  # 🟢 was built on every fresh machine
 
 # 7B base => old 3B checkpoints are INCOMPATIBLE. Fresh (default) archives them so
 # train.py starts clean and never blocks on its interactive resume prompt.

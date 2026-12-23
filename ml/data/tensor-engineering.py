@@ -14,6 +14,7 @@ Output file:
 The script uses the training split for both source datasets.
 """
 
+import html
 import re
 from pathlib import Path
 
@@ -31,8 +32,7 @@ print(f"  Raw Engineering rows: {len(eng_df)}")
 
 
 def strip_html(text):
-    """Remove HTML markup and decode common character entities.
-
+    """Convert HTML to plain text: fence code blocks, keep line breaks, decode all entities.
     Args:
         text: Candidate text value.
 
@@ -41,8 +41,16 @@ def strip_html(text):
     """
     if not isinstance(text, str):
         return ""
-    text = re.sub(r"<[^>]+>", "", text)  # drop tags like <p>, <code>, <pre>
-    text = text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    text = re.sub(r"<pre[^>]*>\s*(?:<code[^>]*>)?(.*?)(?:</code>\s*)?</pre>",
+                  lambda m: "\n```\n" + re.sub(r"<[^>]+>", "", m.group(1)).strip("\n") + "\n```\n",
+                  text, flags=re.DOTALL | re.IGNORECASE)
+    text = re.sub(r"</?code[^>]*>", "`", text, flags=re.IGNORECASE)
+    text = re.sub(r"<br\s*/?>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"</(?:p|div|li|h[1-6]|blockquote|tr)>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"<li[^>]*>", "- ", text, flags=re.IGNORECASE)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = html.unescape(text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
 

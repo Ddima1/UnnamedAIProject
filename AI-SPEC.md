@@ -177,7 +177,7 @@ UnnamedAIProject/
 ├── ml/
 │   ├── models/{model.py, chat.py, merge_adapter.py}
 │   ├── training/{train.py, train_grpo.py, debug_samples.py}
-│   └── data/{tensor-cs.py, tensor-engineering.py, CodeDebugDataset.py}
+│   └── data/{tensor-cs.py, tensor-engineering.py}   🟢 CodeDebugDataset.py removed (dead code)
 ├── scripts/{setup_env.sh, run_training.sh, run_grpo.sh, run_cycle.sh,
 │            auto-export.sh, watchdog.sh, backup-model.sh, llama.cpp/}
 ├── artifacts/   (gitignored: checkpoints, grpo_checkpoints, final_adapter,
@@ -259,22 +259,12 @@ Do not readd issues if removed.
 
 <!-- 🟢 full-stack scan, 2026-12-21: each group is ordered most serious first -->
 ### Training pipeline (ml/training, scripts) <!-- 🟢 -->
-- A stopped SFT run is treated as finished. On SIGTERM/Ctrl+C, `train.py`'s `GracefulStop` checkpoints, then still saves `artifacts/final_adapter` and exits 0. `run-cycle.sh` then starts GRPO on a half-trained adapter, and every later resume skips SFT forever because `final_adapter` exists. Only write `final_adapter` when `.run_status` would be `complete`, and exit non-zero when stopped. <!-- 🟢 -->
 - Completion-only loss may not be applied. `train.py` pre-tokenizes with its own `labels` (prompt masked) and pads every row to `MAX_LENGTH`, but recent TRL `SFTTrainer` collators rebuild `labels` from `input_ids` (+ `completion_mask`), which would train on the prompt and on the pad tokens. Verify on GPUServer with the installed TRL; if so, pass `prompt`/`completion` columns (or a `completion_mask`) and let TRL tokenize and pad dynamically. <!-- 🟢 -->
-- `MAX_LENGTH = 1024` truncates instead of filtering. Long rows lose the end of the answer and the EOS token, so the model learns to stop mid-answer, and rows whose prompt alone is over 1024 tokens have every label masked (no signal, possible NaN loss). Drop over-length rows before training. `padding="max_length"` also pads every row to 1024 tokens, which wastes compute; pad per batch instead. <!-- 🟢 -->
+- Keep `MAX_LENGTH = 1024` (it stopped the 8 GB OOM crashes on GPUServer), but stop truncating to it. `to_hf_dataset` (`train.py`) cuts every row at 1024 tokens, so long rows lose the end of the answer and the EOS token (the model learns to stop mid-answer), and rows whose prompt alone is over 1024 tokens have every label masked (no signal, possible NaN loss). Suggested fix: drop rows whose full prompt + answer + EOS is over 1024 tokens before training, so no row is truncated and peak memory stays the same. Also replace `padding="max_length"` with per-batch padding, which cuts the compute and memory spent on padding tokens for shorter rows. <!-- 🟢 reworded: MAX_LENGTH 1024 is the OOM fix and stays; the issue is truncation, with a suggested fix -->
 - GRPO trains on a single problem. `train_grpo.py` builds its dataset from the 15 `PROMPT_VARIANTS` around one `BAD_CODE` (`findMedianSortedArrays`), so stage 2 can only learn to reproduce that one fix. It needs a set of buggy programs with tests. <!-- 🟢 -->
 - `train_grpo.py` has none of the SFT stage's safety: no SIGTERM/checkpoint-on-stop, no `.run_status`, and no `resume_from_checkpoint` (`run-grpo.sh --resume` only skips archiving). A crash or watchdog restart restarts GRPO from scratch. <!-- 🟢 -->
 - `GenerationCheck` (`train.py`) generates 512 tokens with `use_cache=False` (set for gradient checkpointing in `model.py`), so each check reruns attention over the whole sequence per token and is very slow on the 2060. Pass `use_cache=True` to `model.generate`. <!-- 🟢 -->
 - The reward harness fails correct answers that include a `main()`. `debug_samples.py` appends its own `int main`, so a model answer with a test `main` fails to compile and scores -1.0. Strip or rename the model's `main` before building the harness. <!-- 🟢 -->
-- `run-grpo.sh`'s header "KNOWN ISSUE" (bf16 crash, missing `paged_adamw_8bit`) is stale; `train_grpo.py` now picks fp16 on Turing and uses the paged optimizer. <!-- 🟢 -->
-- `watchdog.sh`, `auto-export.sh`, `backup-model.sh` and `run-camilia.sh` hardcode `$HOME/UnnamedAIProject` instead of deriving the root from `SCRIPT_DIR` (§8 Paths & portability), so they fail on the laptop. <!-- 🟢 -->
-- `run-training.sh` builds `engineering_math_combined.parquet` on every fresh machine even though nothing uses it (two dataset downloads for nothing). <!-- 🟢 -->
-
-### Data (ml/data) <!-- 🟢 -->
-- The training prompt and the inference prompt differ. `serve-rs` `ask()` puts a language line (`// This is a program in C` / `# This is a program in Python`) at the top of the code, but `tensor-cs.py` and `train.py` never add one, breaking the prompt-format contract. Add the same line in training (the parquet has a `language` column), or drop it from `ask()`. <!-- 🟢 -->
-- The Python rows aren't debugging examples. `tensor-cs.py` uses StackOverflow title + question body as `code` and stamps every row with "What is wrong with this code and why?", so many rows are general Q&A with no code. The C set is not quality-filtered at all (the Python set needs score >= 5). <!-- 🟢 -->
-- `strip_html` (`tensor-cs.py`, `tensor-engineering.py`) deletes `<pre>/<code>` tags without keeping line breaks and only decodes `&lt; &gt; &amp;`, so `&quot;`, `&#39;` etc. stay in the training text. Use `html.unescape` and keep code blocks fenced. <!-- 🟢 -->
-- `ml/data/CodeDataset.py` (`CodeDebugDataset`) is unused by `train.py`, and its labels don't mask padding. Delete it or make `train.py` use it. <!-- 🟢 -->
 
 ### Server (serve-rs) <!-- 🟢 -->
 - `ask()` (`serve-rs/src/lib.rs`) drops tokens. It parses each network chunk with `text.lines()` and has no carry-over buffer, so an NDJSON line split across two chunks fails to parse and is lost. `from_utf8_lossy` per chunk can also break a multi-byte character at a chunk edge. Buffer the bytes and only parse complete lines. <!-- 🟢 -->
