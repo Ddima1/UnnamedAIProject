@@ -266,9 +266,6 @@ Do not readd issues if removed.
 - `GenerationCheck` (`train.py`) generates 512 tokens with `use_cache=False` (set for gradient checkpointing in `model.py`), so each check reruns attention over the whole sequence per token and is very slow on the 2060. Pass `use_cache=True` to `model.generate`. <!-- 🟢 -->
 - The reward harness fails correct answers that include a `main()`. `debug_samples.py` appends its own `int main`, so a model answer with a test `main` fails to compile and scores -1.0. Strip or rename the model's `main` before building the harness. <!-- 🟢 -->
 
-### Data (ml/data) <!-- 🟢 -->
-- The training prompt and the inference prompt differ. `serve-rs` `ask()` puts a language line (`// This is a program in C` / `# This is a program in Python`) at the top of the code, but `tensor-cs.py` and `train.py` never add one, breaking the prompt-format contract. Add the same line in training (the parquet has a `language` column), or drop it from `ask()`. <!-- 🟢 -->
-
 ### Server (serve-rs) <!-- 🟢 -->
 - `ask()` (`serve-rs/src/lib.rs`) drops tokens. It parses each network chunk with `text.lines()` and has no carry-over buffer, so an NDJSON line split across two chunks fails to parse and is lost. `from_utf8_lossy` per chunk can also break a multi-byte character at a chunk edge. Buffer the bytes and only parse complete lines. <!-- 🟢 -->
 - No limit on answer length. The `Modelfile` sets no `num_predict` and `ask()` sends none, so a looping model streams forever (`chat.py` caps at 256 tokens, which is too short for a corrected function). Set one limit for all paths, e.g. 512 like the GRPO completions. <!-- 🟢 -->
