@@ -259,7 +259,7 @@ class GenerationCheck(TrainerCallback):
                   f"{get_prompt(random.Random(state.global_step))}\n\n### Answer:\n")
         inputs = tokenizer(prompt, return_tensors="pt").to(model.device)
         with torch.no_grad():
-            out = model.generate(**inputs, max_new_tokens=512, do_sample=False,
+            out = model.generate(**inputs, max_new_tokens=512, do_sample=False, use_cache=True,
                                  repetition_penalty=1.3, pad_token_id=tokenizer.pad_token_id)
         gen = tokenizer.decode(out[0], skip_special_tokens=True)[len(prompt):]
         print(f"\n[gen-check @ step {state.global_step} / epoch {state.epoch:.2f}]\n{gen}\n{'-' * 50}")

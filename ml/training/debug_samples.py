@@ -196,8 +196,13 @@ def _c_array(name: str, values) -> str:
 
 
 def _build_harness(model_code: str) -> str:
-    """Append a main() that runs every test case and prints 'idx result' lines."""
-    lines = [model_code, "", "#include <stdio.h>", "int main(void) {"]
+    """Append a main() that runs every test case and prints 'idx result' lines.
+
+    The model's code is wrapped in ``#define main``/``#undef main``, so a test
+    ``main()`` it wrote is renamed and never clashes with the harness's own.
+    """
+    lines = ["#define main _camilla_model_main", model_code, "#undef main",
+             "", "#include <stdio.h>", "int main(void) {"]
     for i, (a, b, _exp) in enumerate(TEST_CASES):
         lines.append(_c_array(f"a{i}", a))
         lines.append(_c_array(f"b{i}", b))
@@ -323,3 +328,5 @@ if __name__ == "__main__":
     # Your dataset's unfenced "Corrected code:" format must also score 1.0:
     unfenced = "The bugs are X, Y, Z.\n\nCorrected code:\n" + GOOD_CODE
     print("unfenced   (expect  1.0) :", reward_code_answer(unfenced, backend=b))
+    with_main = GOOD_CODE + '\nint main(int argc, char **argv) {\n    int a[] = {1, 3}, c[] = {2};\n    return (int)findMedianSortedArrays(a, 2, c, 1);\n}\n'
+    print("with main()(expect  1.0) :", reward_code_answer("```c\n" + with_main + "\n```", backend=b))
