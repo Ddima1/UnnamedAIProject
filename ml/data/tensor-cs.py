@@ -6,6 +6,7 @@ examples, normalizes records into code/question/explanation fields,
 deduplicates the combined data, and writes it as a Parquet file.
 """
 
+import hashlib
 import html
 import re
 from pathlib import Path
@@ -103,13 +104,23 @@ print(f"  Prepared: {len(syntax_out)} syntax rows")
 
 combined = pd.concat([py_out, c_out, syntax_out], ignore_index=True)
 
-before = len(combined)
-combined = combined.drop_duplicates(subset=["code", "explanation"])
-print(f"Dropped {before - len(combined)} exact duplicate rows")
+def row_hash(code, explanation):
+    """Return a digest of a row's code and explanation with whitespace runs collapsed."""
+    norm = " ".join(str(code).split()) + "\0" + " ".join(str(explanation).split())   # \0 keeps the two fields apart
+    return hashlib.blake2b(norm.encode("utf-8"), digest_size=16).digest()   # 16-byte key
 
-combined = combined[
-    (combined["code"].str.strip() != "") & (combined["explanation"].str.strip() != "")
-    ]
+seen = set()
+keep = []
+for code, explanation in zip(combined["code"], combined["explanation"]):
+    if not str(code).strip() or not str(explanation).strip():
+        keep.append(False)
+        continue
+    h = row_hash(code, explanation)
+    keep.append(h not in seen)
+    seen.add(h)
+before = len(combined)
+combined = combined[keep]
+print(f"Dropped {before - len(combined)} empty or duplicate rows (whitespace-insensitive)")
 
 combined = combined.sample(frac=1, random_state=42).reset_index(drop=True)  # shuffle so languages interleave
 
