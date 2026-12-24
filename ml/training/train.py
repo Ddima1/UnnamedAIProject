@@ -11,6 +11,7 @@ import pandas as pd
 import torch
 import os
 import math
+import hashlib
 import datetime
 import signal
 import requests
@@ -83,40 +84,99 @@ test_df.to_parquet(test_split_path)
 MAX_LENGTH = 1024
 
 
+PREFIX_CHARS = MAX_LENGTH * 8   # no row fits in 1024 tokens at over 8 chars/token in practice
+PREFIX_MARGIN = 8   # slack for BPE
+TOKENIZE_VERSION = 2   # bump when the prompt format or tokenizing logic changes
+CACHE_DIR = DATA_DIR / "tokenized"   # tokenized splits, gitignored
+
+
+def tokenize_rows(codes, questions, explanations, tokenizer, max_length):
+    """
+    Tokenize rows to padded ``input_ids``/``attention_mask``/``labels``, dropping rows over ``max_length``.
+
+    Each row is first tokenized only up to ``PREFIX_CHARS`` characters. A row whose
+    prefix is already over ``max_length + PREFIX_MARGIN`` tokens is dropped without
+    tokenizing the rest. Rows shorter than the window are tokenized exactly in that
+    first pass; only long rows that might still fit are tokenized in full. Kept rows
+    are never truncated, so every answer keeps its end and its EOS token.
+
+    Returns:
+        A tuple ``(encoded, dropped)``: a dict of lists, and the number of rows dropped.
+    """
+    prompts = [f"### Code:\n{c}\n\n### Question:\n{q}\n\n### Answer:\n"
+               for c, q in zip(codes, questions)]
+    full_texts = [p + e + tokenizer.eos_token for p, e in zip(prompts, explanations)]
+    first = tokenizer([t[:PREFIX_CHARS] for t in full_texts], add_special_tokens=True)["input_ids"]   # pass 1: bounded work per row
+    ids_per_row = []   # final ids, None for a dropped row
+    redo = []   # long rows whose prefix still fits: need the full text
+    for i, (text, ids) in enumerate(zip(full_texts, first)):
+        if len(text) <= PREFIX_CHARS:
+            ids_per_row.append(ids if len(ids) <= max_length else None)
+        elif len(ids) > max_length + PREFIX_MARGIN:   # prefix alone too long: stop here and drop
+            ids_per_row.append(None)
+        else:
+            ids_per_row.append(None)   # placeholder
+            redo.append(i)
+    if redo:   # pass 2: full tokenization, only for the rare long-but-dense rows
+        full = tokenizer([full_texts[i] for i in redo], add_special_tokens=True)["input_ids"]
+        for i, ids in zip(redo, full):
+            ids_per_row[i] = ids if len(ids) <= max_length else None
+    kept = [i for i, ids in enumerate(ids_per_row) if ids is not None]
+    prompt_lens = [len(ids) for ids in tokenizer([prompts[i] for i in kept], add_special_tokens=True)["input_ids"]]
+    pad_id = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else tokenizer.eos_token_id
+    encoded = {"input_ids": [], "attention_mask": [], "labels": []}
+    for i, plen in zip(kept, prompt_lens):   # pad to max_length
+        ids = ids_per_row[i]
+        pad = max_length - len(ids)
+        row = {"input_ids": ids, "attention_mask": [1] * len(ids), "labels": [-100] * plen + ids[plen:]}
+        fill = {"input_ids": [pad_id] * pad, "attention_mask": [0] * pad, "labels": [-100] * pad}
+        left = getattr(tokenizer, "padding_side", "right") == "left"
+        for k in encoded:
+            encoded[k].append(fill[k] + row[k] if left else row[k] + fill[k])
+    return encoded, len(full_texts) - len(kept)
+
+
+def tokenized_cache_path(split_path, tokenizer, max_length):
+    """Return the cache file for a split, keyed on its bytes, the tokenizer, ``max_length`` and ``TOKENIZE_VERSION``."""
+    h = hashlib.sha256()
+    with open(split_path, "rb") as f:   # stream the split file, O(n) size
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    h.update(f"|{tokenizer.name_or_path}|{len(tokenizer)}|{max_length}|{TOKENIZE_VERSION}|{PREFIX_CHARS}|{PREFIX_MARGIN}".encode())
+    return CACHE_DIR / f"{Path(split_path).stem}-{max_length}-{h.hexdigest()[:16]}.parquet"
+
+
 def to_hf_dataset(torch_dataset_path, tokenizer, max_length):
-    """Convert a Parquet split into a tokenized Hugging Face dataset.
+    """Load a split's tokenized dataset from the Parquet cache, or tokenize it and write the cache.
 
     Args:
         torch_dataset_path: Path to the train or test Parquet split.
         tokenizer: Hugging Face tokenizer used to encode prompts and answers.
-        max_length: Maximum number of tokens in each encoded example.
+        max_length: Maximum number of tokens in each encoded example; longer rows are dropped, not truncated.
 
     Returns:
         A Hugging Face ``Dataset`` with masked labels for prompt tokens.
     """
+    cache_path = tokenized_cache_path(torch_dataset_path, tokenizer, max_length)
+    if cache_path.exists():   # skip tokenizing
+        print(f"[tokenize] cache exists: {cache_path.name}")
+        return HFDataset.from_parquet(str(cache_path))
     raw = HFDataset.from_parquet(str(torch_dataset_path))
+    dropped = [0]
 
     def tokenize_fn(batch):
-        """Tokenize a batched set of code debugging examples."""
-        full_texts = []
-        prompt_lens = []
-        for code, question, explanation in zip(batch["code"], batch["question"], batch["explanation"]):
-            prompt = f"### Code:\n{code}\n\n### Question:\n{question}\n\n### Answer:\n"
-            completion = explanation
-            full_texts.append(prompt + completion + tokenizer.eos_token)
-            prompt_lens.append(len(tokenizer(prompt, truncation=True, max_length=max_length)["input_ids"]))
+        """Tokenize a batched set of code debugging examples, dropping over-length rows."""
+        encoded, n = tokenize_rows(batch["code"], batch["question"], batch["explanation"], tokenizer, max_length)
+        dropped[0] += n
+        return encoded   # fewer rows out than in is allowed with batched=True
 
-        encoded = tokenizer(full_texts, truncation=True, max_length=max_length, padding="max_length")
-        labels = [ids.copy() for ids in encoded["input_ids"]]
-        for lbl, plen, attn in zip(labels, prompt_lens, encoded["attention_mask"]):
-            for i in range(len(lbl)):
-                if i < plen or attn[i] == 0:
-                    lbl[i] = -100
-        encoded["labels"] = labels
-        return encoded
-
-    return raw.map(tokenize_fn, batched=True, batch_size=100, remove_columns=raw.column_names)
-
+    ds = raw.map(tokenize_fn, batched=True, batch_size=100, remove_columns=raw.column_names)
+    print(f"[tokenize] {Path(torch_dataset_path).name}: kept {len(ds)}, dropped {dropped[0]} over {max_length} tokens")   # 🟢
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp_path = cache_path.with_name(cache_path.name + ".tmp")   # write then rename, so a crash never leaves a half cache
+    ds.to_parquet(str(tmp_path))
+    os.replace(tmp_path, cache_path)
+    return ds
 train_dataset = to_hf_dataset(train_split_path, tokenizer, max_length=MAX_LENGTH)
 test_dataset = to_hf_dataset(test_split_path, tokenizer, max_length=MAX_LENGTH)
 
