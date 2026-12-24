@@ -1,8 +1,7 @@
 """
 Prepare debugging examples and train the LoRA language-model adapter.
 
-🟢 GPU production mode only (CPU smoke-test DEBUG_MODE removed). Data
-splitting, Hugging Face dataset preparation, training, and adapter saving are
+GPU production mode only. Data splitting, Hugging Face dataset preparation, training, and adapter saving are
 performed when the module is executed.
 """
 
