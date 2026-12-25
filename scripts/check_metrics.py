@@ -5,7 +5,7 @@
 newest checkpoint under ``artifacts/checkpoints`` (SFT) or
 ``artifacts/grpo_checkpoints`` (GRPO); its ``log_history`` holds every logged
 metric, so no MLflow or network access is needed. The file is rewritten at
-every checkpoint save (every 250 steps for SFT, 50 for GRPO).
+every checkpoint save (every 250 steps for SFT, 10 for GRPO).
 
 Checks:
     nan_loss        SFT + GRPO  a recent ``loss`` / ``grad_norm`` is NaN or infinite

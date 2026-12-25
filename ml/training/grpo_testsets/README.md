@@ -47,7 +47,7 @@ python/NN_name/buggy.py, solution.py, tests.py
 ## Held-out problems
 
 Problems 16–20 are never shown to GRPO as training prompts. Every `SAVE_STEPS`
-(50) steps, and once before training starts (the SFT baseline), `train_grpo.py`
+(10) steps, and once before training starts (the SFT baseline), `train_grpo.py`
 generates 2 answers for each of the 10 held-out prompts and logs their mean
 reward as `eval_reward`. If the training reward rises while `eval_reward` stays
 flat, the model is memorising the 30 training fixes rather than learning to

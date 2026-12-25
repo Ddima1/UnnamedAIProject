@@ -38,7 +38,8 @@ LEARNING_RATE = 1e-5         # RL fine-tune LR is much lower than SFT
 MAX_PROMPT_LEN = 1024
 MAX_COMPLETION_LEN = 512     # must be long enough to emit a full corrected function
 PHRASINGS_PER_PROBLEM = 3    # question phrasings per test-set problem: 30 problems x 3 = 90 prompts
-SAVE_STEPS = 50              # checkpoint interval; also the held-out eval interval, so every checkpoint gets a score
+SAVE_STEPS = 10              # checkpoint + held-out eval interval: the run is only 66 steps (90 prompts x 3 epochs / 4 per
+                             # step), so 10 gives 7 evals (steps 0, 10..60, 66), enough for check_metrics.py's GRPO checks
 NUM_GENERATIONS_EVAL = 2     # answers per held-out prompt at each eval (10 prompts -> 20 answers)
 STOP_EXIT_CODE = 130         # exit status after a graceful stop: non-zero, so run-cycle.sh marks the cycle failed
                              # (the watchdog then resumes it, unless artifacts/.cycle_stop says the stop was on purpose)
