@@ -74,6 +74,9 @@ if SUBSET:
 
 train_df, test_df = train_test_split(df, test_size=0.1,
                                       random_state=42)
+EVAL_ROWS = 1000   # evaluating all ~12.7k held-out rows takes hours per epoch on the 2060
+if len(test_df) > EVAL_ROWS:
+    test_df = test_df.sample(n=EVAL_ROWS, random_state=42)
 
 train_split_path = DATA_DIR / "train_split.parquet"
 test_split_path = DATA_DIR / "test_split.parquet"
@@ -191,6 +194,7 @@ if MLFLOW_CONNECTION:
         output_dir=str(ARTIFACTS_DIR / "checkpoints"),
         num_train_epochs=NUM_EPOCHS,
         per_device_train_batch_size=1,
+        per_device_eval_batch_size=1,   # default 8: ~5 GB of fp32 logits, OOM on 8 GB
         gradient_accumulation_steps=_grad_accum,
         learning_rate=LEARNING_RATE,
         lr_scheduler_type="cosine_with_min_lr",
@@ -216,6 +220,7 @@ else:
         output_dir=str(ARTIFACTS_DIR / "checkpoints"),
         num_train_epochs=NUM_EPOCHS,
         per_device_train_batch_size=1,
+        per_device_eval_batch_size=1,   # default 8: ~5 GB of fp32 logits, OOM on 8 GB
         gradient_accumulation_steps=_grad_accum,
         learning_rate=LEARNING_RATE,
         lr_scheduler_type="cosine_with_min_lr",

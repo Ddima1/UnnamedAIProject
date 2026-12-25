@@ -11,6 +11,7 @@ import os
 import sys
 import random
 import subprocess
+import requests
 from pathlib import Path
 
 import torch
@@ -29,6 +30,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 ARTIFACTS_DIR = PROJECT_ROOT / "artifacts"
 SFT_ADAPTER = str(ARTIFACTS_DIR / "final_adapter")   # produced by train.py (stage 1)
 OUT_DIR = str(ARTIFACTS_DIR / "grpo_checkpoints")
+MLFLOW_URI = "http://100.83.36.127:5000"   # same tracking server as train.py
 
 NUM_GENERATIONS = 4          # answers sampled per prompt (the "group" in GRPO)
 LEARNING_RATE = 1e-5         # RL fine-tune LR is much lower than SFT
@@ -70,10 +72,9 @@ def reward_fn(prompts, completions, language, problem, **kwargs):  # language/pr
     for completion, lang, prob in zip(completions, language, problem):  # score each answer against its own problem
         text = completion if isinstance(completion, str) else completion[-1]["content"]
         r = reward_testset(text, lang, prob)  # was reward_code_answer (median problem only)
-        if r is None:
-            print("[grpo][warn] reward sandbox returned None; -1.0 for this sample")
-            r = -1.0
-        rewards.append(float(r))
+        if r is None:  # sandbox failure, not a wrong answer: TRL leaves this sample out of the group baseline
+            print("[grpo][warn] reward sandbox returned None; this sample is skipped")
+        rewards.append(None if r is None else float(r))
     return rewards
 
 
@@ -104,7 +105,14 @@ def main():
     model = load_policy()
     dataset = build_dataset()
 
-    mlflow_up = os.environ.get("MLFLOW_TRACKING_URI") is not None
+    try:  # same MLflow check as train.py; nothing exports MLFLOW_TRACKING_URI for this stage
+        mlflow_up = requests.get(f"{MLFLOW_URI}/health", timeout=3).status_code == 200
+    except Exception:
+        mlflow_up = False
+    if mlflow_up:
+        os.environ["MLFLOW_TRACKING_URI"] = MLFLOW_URI
+        os.environ["MLFLOW_EXPERIMENT_NAME"] = "code-debug-finetune"
+    print(f"[grpo] MLflow {'reachable: logging to ' + MLFLOW_URI if mlflow_up else 'not reachable: no logging'}")
     use_bf16 = torch.cuda.is_available() and torch.cuda.get_device_capability()[0] >= 8
     config = GRPOConfig(
         output_dir=OUT_DIR,
