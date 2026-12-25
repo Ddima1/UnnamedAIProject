@@ -9,6 +9,7 @@ docker in the authoring sandbox). Treat the first GPU run as a smoke test.
 
 import os
 import sys
+import random
 import subprocess
 from pathlib import Path
 
@@ -20,9 +21,8 @@ from trl import GRPOConfig, GRPOTrainer
 
 # reward + prompts live next to this file
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from debug_samples import (
-    PROMPT_VARIANTS, BAD_CODE, reward_code_answer, DOCKER_IMAGE,
-)
+from debug_samples import PROMPT_VARIANTS
+from testset_reward import IMAGES, list_problems, reward_testset
 
 BASE = "Qwen/Qwen2.5-Coder-7B-Instruct"
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -34,37 +34,44 @@ NUM_GENERATIONS = 4          # answers sampled per prompt (the "group" in GRPO)
 LEARNING_RATE = 1e-5         # RL fine-tune LR is much lower than SFT
 MAX_PROMPT_LEN = 1024
 MAX_COMPLETION_LEN = 512     # must be long enough to emit a full corrected function
+PHRASINGS_PER_PROBLEM = 3    # question phrasings per test-set problem: 30 problems x 3 = 90 prompts
 
 def _assert_docker_ready():
-    try:
-        r = subprocess.run(["docker", "run", "--rm", DOCKER_IMAGE, "true"],
-                           capture_output=True, text=True, timeout=120)
-    except FileNotFoundError:
-        sys.exit("[grpo] docker not found. Install docker and add 'monica' to the "
-                 "docker group.")
-    except subprocess.TimeoutExpired:
-        sys.exit("[grpo] docker timed out starting the image.")
-    if r.returncode != 0:
-        sys.exit(f"[grpo] docker can't run {DOCKER_IMAGE}. Run `docker pull "
-                 f"{DOCKER_IMAGE}` and check group/daemon.\n{r.stderr.strip()}")
-    print(f"[grpo] docker reward sandbox OK ({DOCKER_IMAGE})")
+    for image in IMAGES:  # gcc:13 for the C, python:3.12-slim for the Python
+        try:  # re-indented into the loop
+            r = subprocess.run(["docker", "run", "--rm", image, "true"],
+                               capture_output=True, text=True, timeout=120)
+        except FileNotFoundError:
+            sys.exit("[grpo] docker not found. Install docker and add 'monica' to the "
+                     "docker group.")
+        except subprocess.TimeoutExpired:
+            sys.exit(f"[grpo] docker timed out starting {image}.")
+        if r.returncode != 0:
+            sys.exit(f"[grpo] docker can't run {image}. Run `docker pull "
+                     f"{image}` and check group/daemon.\n{r.stderr.strip()}")
+        print(f"[grpo] docker reward sandbox OK ({image})")
 
 
 def build_dataset() -> Dataset:
-    prompts = [
-        f"### Code:\n{BAD_CODE}\n\n### Question:\n{q}\n\n### Answer:\n"
-        for q in PROMPT_VARIANTS
-    ]
-    return Dataset.from_dict({"prompt": prompts})
+    rng = random.Random(0)
+    rows = {"prompt": [], "language": [], "problem": []}  # extra columns reach reward_fn as kwargs
+    for language, problem, code in list_problems():
+        for q in rng.sample(PROMPT_VARIANTS, PHRASINGS_PER_PROBLEM):
+            rows["prompt"].append(f"### Code:\n{code}\n\n### Question:\n{q}\n\n### Answer:\n")  # same prompt format as SFT
+            rows["language"].append(language)
+            rows["problem"].append(problem)
+            print(f"[grpo] dataset: {len(rows['prompt'])} prompts from "
+                  f"{len(set(zip(rows['language'], rows['problem'])))} problems")
+    return Dataset.from_dict(rows)
 
 
-def reward_fn(prompts, completions, **kwargs):
+def reward_fn(prompts, completions, language, problem, **kwargs):  # language/problem: the dataset columns, one per completion
     rewards = []
-    for completion in completions:
+    for completion, lang, prob in zip(completions, language, problem):  # score each answer against its own problem
         text = completion if isinstance(completion, str) else completion[-1]["content"]
-        r = reward_code_answer(text, backend="docker")
+        r = reward_testset(text, lang, prob)  # was reward_code_answer (median problem only)
         if r is None:
-            print("[grpo][warn] reward sandbox returned None; using -1.0 for this sample")
+            print("[grpo][warn] reward sandbox returned None; -1.0 for this sample")
             r = -1.0
         rewards.append(float(r))
     return rewards
