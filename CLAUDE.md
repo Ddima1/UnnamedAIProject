@@ -6,6 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `AI-SPEC.md` is the binding spec for this project. Follow it for every task. Never edit it except §9 (Known Issues & TODO), and don't re-add issues that were removed from §9. Its §8 working agreements apply to every edit:
 - Mark every changed line with a trailing `🟢` comment giving the reason. Change only the lines you were asked to change.
+- Commits: a change the user explicitly approves for committing (they must say so) may skip the 🟢 convention. Every commit must have a message, formatted as `Monica Agent:<Changelog>`; "Monica" is replaced by the name of whoever's AI agent is making the change (e.g. `Alex Agent:<Changelog>`). <!-- 🟢 user-approved rule, mirrors AI-SPEC §8; name is whoever's agent commits -->
 - Validate before saying a task is done: `bash -n <script>` for shell, `python3 -m py_compile <file>` for Python.
 - "framework" means skeleton code plus comments. "script" or "program" means complete, working, annotated code.
 

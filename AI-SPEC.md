@@ -238,6 +238,10 @@ These are standing instructions for anyone (human or agent) editing this project
 - **Editor:** vim, not nano.
 - **Change marking:** mark every changed line with a trailing **🟢** comment stating the
   reason; **change only the lines directed** — never adjacent/unrelated code.
+- **Commits:** a change the user explicitly approves for committing (they must say so) <!-- 🟢 user-approved rule, added at their request -->
+  may skip the 🟢 change-marking convention. Every commit must have a message, formatted <!-- 🟢 -->
+  as `Monica Agent:<Changelog>`; "Monica" is replaced by the name of whoever's AI agent <!-- 🟢 name is whoever's agent commits -->
+  is making the change (e.g. `Alex Agent:<Changelog>`). <!-- 🟢 -->
 - **Correctness:** make no mistakes. **Validate before declaring done** — `bash -n` for
   shell, `python3 -m py_compile` for Python; run/check output where feasible.
 - **"framework"** = skeleton code + comments explaining what to build.
