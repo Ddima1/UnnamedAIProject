@@ -62,8 +62,8 @@ def build_dataset() -> Dataset:
             rows["prompt"].append(f"### Code:\n{code}\n\n### Question:\n{q}\n\n### Answer:\n")  # same prompt format as SFT
             rows["language"].append(language)
             rows["problem"].append(problem)
-            print(f"[grpo] dataset: {len(rows['prompt'])} prompts from "
-                  f"{len(set(zip(rows['language'], rows['problem'])))} problems")
+    print(f"[grpo] dataset: {len(rows['prompt'])} prompts from "  # 🟢 dedented out of the loop: print once, not 90 times
+          f"{len(set(zip(rows['language'], rows['problem'])))} problems")  # 🟢 dedented with the line above
     return Dataset.from_dict(rows)
 
 
