@@ -268,7 +268,6 @@ Do not readd issues if removed.
 
 <!-- 🟢 full-stack scan, 2026-12-21: each group is ordered most serious first -->
 ### Training pipeline (ml/training, scripts) <!-- 🟢 -->
-- Completion-only loss may not be applied. `train.py` pre-tokenizes with its own `labels` (prompt masked), unpadded, but recent TRL `SFTTrainer` collators rebuild `labels` from `input_ids` (+ `completion_mask`), which would train on the prompt and on the pad tokens. Verify on GPUServer with the installed TRL; if so, pass `prompt`/`completion` columns (or a `completion_mask`) and let TRL tokenize and pad dynamically. <!-- 🟢 -->
 - `train_grpo.py` has none of the SFT stage's safety: no SIGTERM/checkpoint-on-stop, no `.run_status`, and no `resume_from_checkpoint` (`run-grpo.sh --resume` only skips archiving). A crash or watchdog restart restarts GRPO from scratch. <!-- 🟢 -->
 - `setup_env.sh --with-vllm` is kept as dead code on purpose: don't remove it. It installs vllm (and §5.6 says it speeds up GRPO generation), but `train_grpo.py` never sets `use_vllm`, because on the 8 GB RTX 2060 vLLM's colocate mode needs a second copy of the 7B beside training (won't fit) and server mode needs a second GPU. Wire it into `GRPOConfig` (`use_vllm=True`) after the planned GPU / training-hardware upgrade. <!-- 🟢 reworded: user keeps the flag until the hardware upgrade -->
 

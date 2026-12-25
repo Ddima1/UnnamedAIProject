@@ -318,6 +318,41 @@ class DailyCheckpoint(TrainerCallback):
         return control
 
 
+def check_completion_only_labels(trainer, our_dataset, n_rows=4):
+    """
+    Stop before training if TRL would train on the prompt or on padding.
+
+    ``tokenize_rows`` masks the prompt with -100 in ``labels``, but some TRL versions rebuild
+    ``labels`` from ``input_ids`` and would train on the prompt as well. This runs the first
+    ``n_rows`` rows of the trainer's prepared dataset through the trainer's own collator (what
+    training will see, on whatever TRL is installed) and checks that each row's labels are
+    exactly ours (prompt -100, answer == input_ids) and that its padding is -100.
+
+    Raises:
+        SystemExit: with an explanation, if any row fails.
+    """
+    rows = [trainer.train_dataset[i] for i in range(n_rows)]
+    batch = trainer.data_collator(rows)
+    for i in range(n_rows):
+        ours_ids, ours_labels = our_dataset[i]["input_ids"], our_dataset[i]["labels"]
+        n = len(ours_ids)
+        got_ids, got_labels = batch["input_ids"][i].tolist(), batch["labels"][i].tolist()
+        if got_ids[:n] != ours_ids:
+            problem = "TRL changed the tokenized rows (different input_ids), so the labels can't be checked"
+        elif got_labels[:n] != ours_labels:
+            masked_ours = sum(t == -100 for t in ours_labels)
+            masked_got = sum(t == -100 for t in got_labels[:n])
+            problem = (f"TRL rebuilt the labels: {masked_got} masked tokens instead of {masked_ours}, "
+                       "so the model would train on the prompt")
+        elif any(t != -100 for t in got_labels[n:]):
+            problem = "TRL's padding is not masked with -100, so the model would train on padding"
+        else:
+            continue
+        raise SystemExit(f"[labels] row {i}: {problem}. Installed TRL is too different from 1.20 "
+                         "(check `pip show trl`); fix tokenize_rows or the TRL version before training.")
+    print(f"[labels] completion-only loss OK: prompt and padding masked in {n_rows} collated rows")
+
+
 trainer = SFTTrainer(
     model=model,
     args=training_args,
@@ -326,6 +361,7 @@ trainer = SFTTrainer(
     processing_class=tokenizer,
     callbacks=[GenerationCheck(), GracefulStop(), DailyCheckpoint()],
 )
+check_completion_only_labels(trainer, train_dataset)   # fail fast if TRL would train on the prompt
 
 if use_cuda:
     for param in trainer.model.parameters():
