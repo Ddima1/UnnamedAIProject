@@ -289,7 +289,7 @@ class GenerationCheck(TrainerCallback):
 _STOP_REQUESTED = {"flag": False}
 
 
-def _request_stop(signum, frame):   # Ctrl+C or watchdog SIGTERM --> ask the trainer to checkpoint --> stop
+def _request_stop(signum, frame):   # Ctrl+C, SIGTERM or SIGHUP --> ask the trainer to checkpoint --> stop
     _STOP_REQUESTED["flag"] = True
     print(f"\n[signal] caught {signal.Signals(signum).name} — will checkpoint and stop at the next step boundary")
 
@@ -393,6 +393,7 @@ else:
 
 signal.signal(signal.SIGINT, _request_stop)    # Ctrl+C -> graceful checkpoint + stop
 signal.signal(signal.SIGTERM, _request_stop)   # watchdog `kill -TERM` -> same path
+signal.signal(signal.SIGHUP, _request_stop)    # tmux kill-session / ssh hangup -> same path
 
 run_status_file = ARTIFACTS_DIR / ".run_status"
 run_status_file.write_text("running")
