@@ -36,7 +36,13 @@ else
   echo "[warn] docker unavailable — training runs, but debug_reward won't be logged"
 fi
 
-[[ -f "$DATA_DIR/debug_explain_pairs_combined.parquet" ]] || python3 "$PROJECT/ml/data/tensor-cs.py"
+# Build the SFT dataset if it's missing, or rebuild it if tensor-cs.py has changed since it was built:
+# the parquet is tracked in git, so a plain "is it missing" check would keep training on a stale copy
+# after a fix to tensor-cs.py. (-nt is also true when the parquet doesn't exist.)
+if [[ "$PROJECT/ml/data/tensor-cs.py" -nt "$DATA_DIR/debug_explain_pairs_combined.parquet" ]]; then
+  echo "[data] debug_explain_pairs_combined.parquet is missing or older than tensor-cs.py: rebuilding"
+  python3 "$PROJECT/ml/data/tensor-cs.py"
+fi
 # engineering_math_combined.parquet is no longer built here: train.py doesn't use it (run ml/data/tensor-engineering.py by hand for the Math/Eng adapter)  # 🟢 was built on every fresh machine
 
 # 7B base => old 3B checkpoints are INCOMPATIBLE. Fresh (default) archives them so
