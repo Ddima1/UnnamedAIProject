@@ -268,7 +268,6 @@ Do not readd issues if removed.
 
 <!-- 🟢 full-stack scan, 2026-12-21: each group is ordered most serious first -->
 ### Training pipeline (ml/training, scripts) <!-- 🟢 -->
-- Every SFT row has the same question ("What is wrong with this code and why?": 1 distinct value in 127k rows), while GRPO, the SFT probe and real users ask in other words (`PROMPT_VARIANTS`, free text). The model never learns to follow the question. Sample the question from `PROMPT_VARIANTS` per row in `tensor-cs.py` (seeded); `run-training.sh` then rebuilds the parquet automatically. <!-- 🟢 found in pipeline audit -->
 - `setup_env.sh --with-vllm` is kept as dead code on purpose: don't remove it. It installs vllm (and §5.6 says it speeds up GRPO generation), but `train_grpo.py` never sets `use_vllm`, because on the 8 GB RTX 2060 vLLM's colocate mode needs a second copy of the 7B beside training (won't fit) and server mode needs a second GPU. Wire it into `GRPOConfig` (`use_vllm=True`) after the planned GPU / training-hardware upgrade. <!-- 🟢 reworded: user keeps the flag until the hardware upgrade -->
 
 ### Server (serve-rs) <!-- 🟢 -->

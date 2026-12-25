@@ -8,7 +8,9 @@ deduplicates the combined data, and writes it as a Parquet file.
 
 import hashlib
 import html
+import random
 import re
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -17,6 +19,13 @@ from datasets import load_dataset
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 OUTPUT_PATH = DATA_DIR / "debug_explain_pairs_combined.parquet"
+
+# Each row's question is one of the PROMPT_VARIANTS phrasings that GRPO and the SFT probe ask with,
+# instead of the same sentence on every row, so the model learns to follow the question rather than
+# ignore it. Seeded, and rows are built in dataset order, so a rebuild gives the same questions.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "training"))
+from debug_samples import get_prompt  # noqa: E402  (stdlib-only module)
+QUESTION_RNG = random.Random(42)
 
 print("Loading Python dataset")
 py_ds = load_dataset("koutch/stackoverflow_python", split="train")
@@ -56,7 +65,7 @@ for _, row in py_df.iterrows():
     code = f"{strip_html(row['title'])}\n\n{strip_html(row['question_body'])}"
     py_rows.append({
         "code": code,
-        "question": "What is wrong with this code and why?",
+        "question": get_prompt(QUESTION_RNG),
         "explanation": strip_html(row["answer_body"]),
         "language": "python",
     })
@@ -72,7 +81,7 @@ c_rows = []
 for _, row in c_df.iterrows():
     c_rows.append({
         "code": row["question"],
-        "question": "What is wrong with this code and why?",
+        "question": get_prompt(QUESTION_RNG),
         "explanation": row["answer"],
         "language": "c",
     })
@@ -95,7 +104,7 @@ for _, row in syntax_df.iterrows():
     explanation = f"{row['explanation']}\n\nCorrected code:\n{row['correct_code']}"
     syntax_rows.append({
         "code": row["wrong_code"],
-        "question": "What is wrong with this code and why?",
+        "question": get_prompt(QUESTION_RNG),
         "explanation": explanation,
         "language": str(row["language"]).lower(),
     })
