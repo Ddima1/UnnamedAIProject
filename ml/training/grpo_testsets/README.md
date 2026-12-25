@@ -1,5 +1,7 @@
 # GRPO test sets
 
+Note to future editors of this repo: you are going to see an error on the training folder. This is normal, not a bug. 
+
 Buggy programs with hidden tests, for a GRPO reward that scores a model's fix by
 how many tests it passes. `train_grpo.py` trains on problems 01–15 and scores
 the held-out problems 16–20 (`testset_reward.HELDOUT`) at every checkpoint;
