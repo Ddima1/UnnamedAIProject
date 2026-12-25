@@ -26,10 +26,12 @@ fi
 set -u
 echo "[env] python: $(command -v python3) ($(python3 --version 2>&1))"
 
-# Docker reward sandbox (train.py compiles model output in gcc:13) — non-fatal
+# Docker reward sandboxes (train.py's GenerationCheck runs test-set answers in gcc:13 / python:3.12-slim) — non-fatal
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-  docker image inspect gcc:13 >/dev/null 2>&1 || docker pull gcc:13 \
-    || echo "[warn] couldn't pull gcc:13 — debug_reward will be skipped"
+  for img in gcc:13 python:3.12-slim; do
+    docker image inspect "$img" >/dev/null 2>&1 || docker pull "$img" \
+      || echo "[warn] couldn't pull $img — debug_reward will be skipped for those problems"
+  done
 else
   echo "[warn] docker unavailable — training runs, but debug_reward won't be logged"
 fi

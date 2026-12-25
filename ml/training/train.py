@@ -28,7 +28,8 @@ except ImportError:
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "models"))
 from model import model, tokenizer # Note: error will be given, can be ignored, see line 28
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from debug_samples import get_prompt, BAD_CODE, reward_code_answer
+from debug_samples import get_prompt
+from testset_reward import list_problems, reward_testset  # probe problems + their hidden-test reward
 import random
 
 SUBSET = None # Change this to None to run on full dataset
@@ -244,12 +245,14 @@ else:
 
 
 class GenerationCheck(TrainerCallback):
-    """Generate on a fixed prompt during training and print it, so a
-    degenerate run is obvious instead of hidden behind a good-looking loss."""
+    """Periodically generate on a grpo_testsets/ problem, print it and score it against the problem's
+    hidden tests, so a degenerate run is obvious instead of hidden behind a good-looking loss."""
 
     def on_train_begin(self, args, state, control, **kwargs):
         self.interval = max(1, int(state.max_steps * 0.005))
-        print(f"[gen-check] generating every {self.interval} steps (~0.5% of {state.max_steps} total)")
+        self.problems = list_problems()  # [(language, problem, buggy code)], C then Python
+        print(f"[gen-check] generating every {self.interval} steps (~0.5% of {state.max_steps} total), "
+              f"rotating through {len(self.problems)} test-set problems")
 
     def on_step_end(self,
                     args,
@@ -260,20 +263,27 @@ class GenerationCheck(TrainerCallback):
             return
         was_training = model.training
         model.eval()
-        prompt = (f"### Code:\n{BAD_CODE}\n\n### Question:\n"
+        # interleave the languages: check k uses C problem k/2 or Python problem k/2, cycling
+        k = state.global_step // self.interval
+        half = len(self.problems) // 2
+        language, problem, code = self.problems[(k % 2) * half + (k // 2) % half]
+        prompt = (f"### Code:\n{code}\n\n### Question:\n"
                   f"{get_prompt(random.Random(state.global_step))}\n\n### Answer:\n")
         inputs = tokenizer(prompt, return_tensors="pt").to(model.device)
         with torch.no_grad():
             out = model.generate(**inputs, max_new_tokens=512, do_sample=False, use_cache=True,
                                  repetition_penalty=1.3, pad_token_id=tokenizer.pad_token_id)
-        gen = tokenizer.decode(out[0], skip_special_tokens=True)[len(prompt):]
-        print(f"\n[gen-check @ step {state.global_step} / epoch {state.epoch:.2f}]\n{gen}\n{'-' * 50}")
-        # Send Generation to mlFlow
+        prompt_len = inputs["input_ids"].shape[1]
+        gen = tokenizer.decode(out[0][prompt_len:], skip_special_tokens=True)  # only the new tokens
+        reward = reward_testset(gen, language, problem)  # Docker sandbox; None if it's unavailable
+        shown = "n/a (sandbox unavailable)" if reward is None else f"{reward:.3f}"
+        print(f"\n[gen-check @ step {state.global_step} / epoch {state.epoch:.2f}] {language}/{problem} "
+              f"debug_reward={shown}\n{gen}\n{'-' * 50}")
         if MLFLOW_CONNECTION and mlflow is not None and mlflow.active_run() is not None:
-            reward = reward_code_answer(gen) # Docker container to prevent memory issues and avoid crashing training server
             if reward is not None:
-                mlflow.log_metric("debug_reward", reward, step=state.global_step)
-            mlflow.log_text(gen, f"gen_checks/step_{state.global_step}.txt")
+                mlflow.log_metric("debug_reward", reward, step=state.global_step)  # all problems, one curve
+                mlflow.log_metric(f"debug_reward_{language}", reward, step=state.global_step)
+            mlflow.log_text(gen, f"gen_checks/step_{state.global_step}_{language}_{problem}.txt")
         if was_training:
             model.train()
 
