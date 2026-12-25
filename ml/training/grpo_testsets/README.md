@@ -1,13 +1,14 @@
 # GRPO test sets
 
 Buggy programs with hidden tests, for a GRPO reward that scores a model's fix by
-how many tests it passes. **Not wired into `train_grpo.py` yet**: training still
-uses the single `BAD_CODE` problem in `debug_samples.py` (copied here as
-`c/01_median_sorted_arrays`).
+how many tests it passes. `train_grpo.py` trains on problems 01–15 and scores
+the held-out problems 16–20 (`testset_reward.HELDOUT`) at every checkpoint;
+`testset_reward.py` runs the tests. Problem 01 is the original `BAD_CODE` from
+`debug_samples.py`.
 
 ## Layout
 
-The same 15 problems in each language:
+The same 20 problems in each language (16–20 are held out):
 
 ```
 c/harness.h                 shared runner (fork + time limit per test)
@@ -35,6 +36,23 @@ python/NN_name/buggy.py, solution.py, tests.py
 | 13 | string to int (atoi) | sign before spaces, no `+`, no clamping | 6/10 / 6/10 |
 | 14 | palindrome (letters and digits only) | syntax; no case folding, punctuation not skipped | compile error / compile error |
 | 15 | run-length encode | last run dropped; C buffer too small | 1/7 / 1/7 |
+| 16 | anagram (held out) | only checks one direction of the letter counts | 7/9 / 7/9 |
+| 17 | remove duplicates from a sorted array (held out) | counts distinct values but never moves them; empty input | 3/7 / 3/7 |
+| 18 | reverse an integer (held out) | syntax; no overflow check (Python also loops forever on negatives) | compile error / compile error |
+| 19 | power of two (held out) | C: `n & (n - 1) == 0` precedence; Python: `bin(n).count("1")` accepts negatives | 6/9 / 7/9 |
+| 20 | matrix transpose (held out) | output indexed with the wrong width, so only square matrices work | 4/7 / 3/7 |
+
+## Held-out problems
+
+Problems 16–20 are never shown to GRPO as training prompts. Every `SAVE_STEPS`
+(50) steps, and once before training starts (the SFT baseline), `train_grpo.py`
+generates 2 answers for each of the 10 held-out prompts and logs their mean
+reward as `eval_reward`. If the training reward rises while `eval_reward` stays
+flat, the model is memorising the 30 training fixes rather than learning to
+debug. At the end, the checkpoint with the best `eval_reward` becomes
+`grpo_adapter`, and the run prints the baseline vs best score (and warns if GRPO
+never beat SFT). To add a held-out problem, put it in both language folders and
+add its folder name to `HELDOUT`.
 
 ## Running
 

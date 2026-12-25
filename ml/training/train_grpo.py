@@ -37,6 +37,8 @@ LEARNING_RATE = 1e-5         # RL fine-tune LR is much lower than SFT
 MAX_PROMPT_LEN = 1024
 MAX_COMPLETION_LEN = 512     # must be long enough to emit a full corrected function
 PHRASINGS_PER_PROBLEM = 3    # question phrasings per test-set problem: 30 problems x 3 = 90 prompts
+SAVE_STEPS = 50              # checkpoint interval; also the held-out eval interval, so every checkpoint gets a score
+NUM_GENERATIONS_EVAL = 2     # answers per held-out prompt at each eval (10 prompts -> 20 answers)
 
 def _assert_docker_ready():
     for image in IMAGES:  # gcc:13 for the C, python:3.12-slim for the Python
@@ -55,6 +57,7 @@ def _assert_docker_ready():
 
 
 def build_dataset() -> Dataset:
+    """Training prompts: every training-split test-set problem x PHRASINGS_PER_PROBLEM seeded phrasings."""
     rng = random.Random(0)
     rows = {"prompt": [], "language": [], "problem": []}  # extra columns reach reward_fn as kwargs
     for language, problem, code in list_problems():
@@ -64,6 +67,17 @@ def build_dataset() -> Dataset:
             rows["problem"].append(problem)
     print(f"[grpo] dataset: {len(rows['prompt'])} prompts from "  # 🟢 dedented out of the loop: print once, not 90 times
           f"{len(set(zip(rows['language'], rows['problem'])))} problems")  # 🟢 dedented with the line above
+    return Dataset.from_dict(rows)
+
+
+def build_eval_dataset() -> Dataset:
+    """Held-out prompts (testset_reward.HELDOUT, never trained on): one fixed phrasing per problem."""
+    rows = {"prompt": [], "language": [], "problem": []}
+    for language, problem, code in list_problems("heldout"):
+        rows["prompt"].append(f"### Code:\n{code}\n\n### Question:\n{PROMPT_VARIANTS[0]}\n\n### Answer:\n")
+        rows["language"].append(language)
+        rows["problem"].append(problem)
+    print(f"[grpo] held-out eval set: {len(rows['prompt'])} prompts")
     return Dataset.from_dict(rows)
 
 
@@ -104,6 +118,7 @@ def main():
 
     model = load_policy()
     dataset = build_dataset()
+    eval_dataset = build_eval_dataset()
 
     try:  # same MLflow check as train.py; nothing exports MLFLOW_TRACKING_URI for this stage
         mlflow_up = requests.get(f"{MLFLOW_URI}/health", timeout=3).status_code == 200
@@ -129,7 +144,17 @@ def main():
         num_train_epochs=3,
         logging_steps=1,
         save_strategy="steps",
-        save_steps=50,
+        save_steps=SAVE_STEPS,
+        # held-out eval: score the 10 never-trained problems at every checkpoint, plus once before
+        # training (the SFT baseline), and finish with the checkpoint that scored best on them
+        eval_strategy="steps",
+        eval_steps=SAVE_STEPS,
+        eval_on_start=True,
+        num_generations_eval=NUM_GENERATIONS_EVAL,
+        per_device_eval_batch_size=NUM_GENERATIONS_EVAL,  # one held-out prompt's answers per eval batch
+        load_best_model_at_end=True,
+        metric_for_best_model="eval_reward",
+        greater_is_better=True,
         max_grad_norm=1.0,
         bf16=use_bf16,
         fp16=(torch.cuda.is_available() and not use_bf16),  #
@@ -142,14 +167,30 @@ def main():
         reward_funcs=[reward_fn],
         args=config,
         train_dataset=dataset,
+        eval_dataset=eval_dataset,
         processing_class=tokenizer,
     )
     trainer.train()
 
     out = str(ARTIFACTS_DIR / "grpo_adapter")
-    trainer.save_model(out)
+    trainer.save_model(out)   # with load_best_model_at_end this is the best checkpoint on the held-out set
     tokenizer.save_pretrained(out)
-    print(f"[grpo] saved GRPO-tuned adapter to {out}")
+    print(f"[grpo] saved GRPO-tuned adapter to {out} (best held-out checkpoint: {trainer.state.best_model_checkpoint})")
+    report_heldout(trainer.state)
+
+
+def report_heldout(state):
+    """Print the held-out reward before GRPO (SFT baseline) vs the best checkpoint, and warn if GRPO didn't help."""
+    evals = [(e["step"], e["eval_reward"]) for e in state.log_history if "eval_reward" in e]
+    if not evals:
+        print("[grpo] no held-out eval results were logged")
+        return
+    base_step, baseline = evals[0]   # eval_on_start: step 0, before any GRPO update
+    best_step, best = max(evals, key=lambda e: e[1])
+    print(f"[grpo] held-out reward: SFT baseline {baseline:.3f} (step {base_step}) -> best {best:.3f} (step {best_step})")
+    if best <= baseline:
+        print("[grpo][warn] GRPO never beat the SFT baseline on the held-out problems: "
+              "consider shipping artifacts/final_adapter instead of grpo_adapter")
 
 
 if __name__ == "__main__":

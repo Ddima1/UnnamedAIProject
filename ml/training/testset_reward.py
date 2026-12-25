@@ -30,13 +30,23 @@ _C_START = re.compile(r"^#include", re.M)
 _PY_START = re.compile(r"^(?:def |import |from )", re.M)
 
 
-def list_problems():
-    """Return [(language, problem_dir_name, buggy_source)] for every test-set problem, sorted."""
+# Problems GRPO never trains on, in both languages: train_grpo.py scores them every eval_steps to tell
+# learning to debug apart from memorising the training fixes (see grpo_testsets/README.md).
+HELDOUT = {"16_anagram", "17_remove_duplicates", "18_reverse_integer", "19_power_of_two", "20_matrix_transpose"}
+
+
+def list_problems(split="train"):
+    """Return [(language, problem_dir_name, buggy_source)], sorted; split is "train", "heldout" or "all"."""
+    if split not in ("train", "heldout", "all"):
+        raise ValueError(f"split must be train, heldout or all, not {split!r}")
     problems = []
     for lang, spec in LANGS.items():
         for d in sorted((TESTSETS_DIR / lang).iterdir()):
-            if d.is_dir() and (d / spec["buggy"]).exists():
-                problems.append((lang, d.name, (d / spec["buggy"]).read_text(encoding="utf-8")))
+            if not (d.is_dir() and (d / spec["buggy"]).exists()):
+                continue
+            if split != "all" and (d.name in HELDOUT) != (split == "heldout"):
+                continue
+            problems.append((lang, d.name, (d / spec["buggy"]).read_text(encoding="utf-8")))
     return problems
 
 
