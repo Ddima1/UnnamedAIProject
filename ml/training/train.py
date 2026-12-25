@@ -188,58 +188,31 @@ print(f"[checkpoints] {_steps_per_epoch} steps/epoch -> saving every {SAVE_STEPS
 
 use_cuda = torch.cuda.is_available()
 
-if MLFLOW_CONNECTION:
-    training_args = SFTConfig(
-        output_dir=str(ARTIFACTS_DIR / "checkpoints"),
-        num_train_epochs=NUM_EPOCHS,
-        per_device_train_batch_size=1,
-        per_device_eval_batch_size=1,   # default 8: ~5 GB of fp32 logits, OOM on 8 GB
-        gradient_accumulation_steps=_grad_accum,
-        learning_rate=LEARNING_RATE,
-        lr_scheduler_type="cosine_with_min_lr",
-        lr_scheduler_kwargs={"min_lr_rate": 0.1},
-        warmup_steps=0.03,
-        weight_decay=0.01,
-        max_grad_norm=1.0,
-        logging_steps=10,
-        eval_strategy="epoch",
-        save_strategy="steps",
-        save_steps=SAVE_STEPS,
-        save_total_limit=8,
-        max_length=MAX_LENGTH,
-        bf16=False,
-        fp16=True,
-        optim="paged_adamw_8bit",
-        use_cpu=False,
-        dataloader_pin_memory=use_cuda,
-        report_to="mlflow",
-    )
-else:
-    training_args = SFTConfig(
-        output_dir=str(ARTIFACTS_DIR / "checkpoints"),
-        num_train_epochs=NUM_EPOCHS,
-        per_device_train_batch_size=1,
-        per_device_eval_batch_size=1,   # default 8: ~5 GB of fp32 logits, OOM on 8 GB
-        gradient_accumulation_steps=_grad_accum,
-        learning_rate=LEARNING_RATE,
-        lr_scheduler_type="cosine_with_min_lr",
-        lr_scheduler_kwargs={"min_lr_rate": 0.1},
-        warmup_steps=0.03,
-        weight_decay=0.01,
-        max_grad_norm=1.0,
-        logging_steps=10,
-        eval_strategy="epoch",
-        save_strategy="steps",
-        save_steps=SAVE_STEPS,
-        save_total_limit=8,
-        max_length=MAX_LENGTH,
-        bf16=False,
-        fp16=True,
-        optim="paged_adamw_8bit", 
-        use_cpu=False,
-        dataloader_pin_memory=use_cuda,
-        report_to="none",
-    )
+training_args = SFTConfig(
+    output_dir=str(ARTIFACTS_DIR / "checkpoints"),
+    num_train_epochs=NUM_EPOCHS,
+    per_device_train_batch_size=1,
+    per_device_eval_batch_size=1,   # default 8: ~5 GB of fp32 logits, OOM on 8 GB
+    gradient_accumulation_steps=_grad_accum,
+    learning_rate=LEARNING_RATE,
+    lr_scheduler_type="cosine_with_min_lr",
+    lr_scheduler_kwargs={"min_lr_rate": 0.1},
+    warmup_steps=0.03,
+    weight_decay=0.01,
+    max_grad_norm=1.0,
+    logging_steps=10,
+    eval_strategy="epoch",
+    save_strategy="steps",
+    save_steps=SAVE_STEPS,
+    save_total_limit=8,
+    max_length=MAX_LENGTH,
+    bf16=False,
+    fp16=True,
+    optim="paged_adamw_8bit",
+    use_cpu=False,
+    dataloader_pin_memory=use_cuda,
+    report_to="mlflow" if MLFLOW_CONNECTION else "none",   # one config; only the logging target depends on MLflow
+)
 
 
 class GenerationCheck(TrainerCallback):
