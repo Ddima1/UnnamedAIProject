@@ -37,7 +37,7 @@ clone (`git diff` shows it as `old mode 100644` / `new mode 100755`).
 | `run-grpo.sh` | GPUServer | Stage 2: GRPO on top of the SFT adapter (`ml/training/train_grpo.py`) |
 | `watchdog.sh` | GPUServer | Supervises the cycle: restarts after a crash, sends alerts |
 | `check_metrics.py` | GPUServer | Checks the newest checkpoint's metrics; called by the watchdog |
-| `auto-export.sh` | GPUServer | Turns each new checkpoint into a Q4 GGUF and copies it to the laptop |
+| `auto-export.sh` | GPUServer | Turns each new checkpoint, and each stage's finished adapter, into a Q4 GGUF and copies it to the laptop |
 | `backup-model.sh` | GPUServer | Copies the checkpoints and finished adapters to `~/backups/UAIP/` |
 | `run-camilia.sh` | laptop | Interactive CLI chat with `artifacts/camilla-q4.gguf` |
 
@@ -172,8 +172,10 @@ the failed check names (or `ok` / `nodata`), then a summary. Exit status: 0 heal
 ./scripts/auto-export.sh
 ```
 
-No flags. Every 5 minutes it looks for the newest complete checkpoint (SFT or GRPO),
-merges it into the base model (`ml/models/stream_merge.py`), converts it to a Q4_K_M
+No flags. Every 5 minutes it looks for the newest complete model: a checkpoint of either
+stage, or a finished `final_adapter` / `grpo_adapter`. During a stage that's the latest
+checkpoint; when the stage ends it's the finished adapter, which for GRPO is the checkpoint
+that scored best on the held-out problems, not necessarily the last one. It merges it into the base model (`ml/models/stream_merge.py`), converts it to a Q4_K_M
 GGUF with llama.cpp (expects a build in `scripts/llama.cpp`), and copies it to the
 laptop over scp (key-based SSH; retries every 30 minutes while the laptop is offline).
 The laptop's user, IP and target folder are set at the top of the script.

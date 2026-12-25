@@ -8,7 +8,8 @@ CKPT_DIR="$PROJECT/artifacts/checkpoints"          # where train.py saves checkp
 GRPO_CKPT_DIR="$PROJECT/artifacts/grpo_checkpoints" # 🟢 where train_grpo.py saves checkpoint-* (GRPO) — watch both stages live
 LLAMA="$PROJECT/scripts/llama.cpp"
 WORK="$PROJECT/artifacts/_export"                  # scratch for merged model + gguf
-STATE="$PROJECT/artifacts/.last_exported"          # 🟢 now stores the last exported checkpoint PATH (was a number); also the watchdog's export-freshness marker
+STATE="$PROJECT/artifacts/.last_exported"          # "<path> <mtime>" of the last export; also the watchdog's export-freshness marker
+ADAPTERS=("$PROJECT/artifacts/final_adapter" "$PROJECT/artifacts/grpo_adapter")   # finished adapters of each stage
 
 # laptop target (scp over Tailscale) — EDIT if these change
 LAPTOP_USER="monicadimaio"                         # 🟢 was "vince" (dead Windows laptop)
@@ -27,23 +28,40 @@ ckpt_ready() {   # fully written? trainer_state.json is written last, so it's a 
     [ -f "$1/trainer_state.json" ]
 }
 
-# 🟢 newest READY checkpoint across BOTH the SFT and GRPO dirs, by mtime (so the
-#    later GRPO checkpoints naturally win once that stage starts producing them).
-latest_ready_ckpt() {
+adapter_ready() {   # a finished adapter (final_adapter / grpo_adapter): weights present and not still being written
+    [ -f "$1/adapter_config.json" ] && \
+    [ -f "$1/adapter_model.safetensors" ] && \
+    [ -z "$(find "$1" -type f -mmin -2 2>/dev/null)" ]   # no file changed in the last 2 min (it has no trainer_state.json sentinel)
+}
+
+# Newest ready model to export, printed as "<path> <mtime>". Candidates are the checkpoints of
+# both stages AND the finished adapters, compared by the mtime of the file written last
+# (trainer_state.json / adapter_model.safetensors). So during a stage the latest checkpoint
+# wins, and when the stage ends its finished adapter (written after the last checkpoint) wins:
+# for GRPO that's grpo_adapter, the checkpoint that scored best on the held-out problems,
+# which may not be the last one. The mtime is part of the result, so a model saved again at the
+# same path (a fresh run's new checkpoint-50, a new cycle's grpo_adapter) still counts as new.
+latest_ready_model() {
     local best="" bestt=0 c t
     for d in "$CKPT_DIR" "$GRPO_CKPT_DIR"; do
         [ -d "$d" ] || continue
         for c in "$d"/checkpoint-*; do
             [ -d "$c" ] || continue
             ckpt_ready "$c" || continue
-            t="$(stat -c %Y "$c" 2>/dev/null || echo 0)"
+            t="$(stat -c %Y "$c/trainer_state.json" 2>/dev/null || echo 0)"
             if [ "$t" -gt "$bestt" ]; then bestt="$t"; best="$c"; fi
         done
     done
-    echo "$best"
+    for c in "${ADAPTERS[@]}"; do
+        [ -d "$c" ] || continue
+        adapter_ready "$c" || continue
+        t="$(stat -c %Y "$c/adapter_model.safetensors" 2>/dev/null || echo 0)"
+        if [ "$t" -gt "$bestt" ]; then bestt="$t"; best="$c"; fi
+    done
+    [ -n "$best" ] && echo "$best $bestt"
 }
 
-export_gguf() {  # $1 = checkpoint dir -> produces $WORK/camilla-q4.gguf
+export_gguf() {  # $1 = checkpoint or adapter dir -> produces $WORK/camilla-q4.gguf
     local ckpt="$1"
     echo "[export] merging $ckpt on CPU (won't touch the training GPU)"
     # Streaming merge: holds ~1 GB of weights at a time instead of the whole ~15 GB fp16 7B,
@@ -76,16 +94,17 @@ send_to_laptop() {   # retry forever until it lands
     done
 }
 
-echo "[watch] watching $CKPT_DIR and $GRPO_CKPT_DIR every ${POLL}s"   # 🟢 both stages
+echo "[watch] watching $CKPT_DIR, $GRPO_CKPT_DIR and the finished adapters every ${POLL}s"
 while true; do
-    ckpt="$(latest_ready_ckpt)"                                       # 🟢 newest ready across both dirs
-    if [ -n "$ckpt" ]; then
-        last="$(cat "$STATE" 2>/dev/null || echo "")"                 # 🟢 compare by PATH
-        if [ "$ckpt" != "$last" ]; then
-            echo "[watch] new checkpoint detected: $ckpt"
-            if export_gguf "$ckpt"; then
+    latest="$(latest_ready_model)"                                    # "<path> <mtime>", or empty
+    if [ -n "$latest" ]; then
+        last="$(cat "$STATE" 2>/dev/null || echo "")"
+        if [ "$latest" != "$last" ]; then
+            model="${latest% *}"                                      # drop the mtime
+            echo "[watch] new model to export: $model"
+            if export_gguf "$model"; then
                 send_to_laptop
-                echo "$ckpt" > "$STATE"     # 🟢 record the exported path only AFTER a successful send (also bumps the file mtime the watchdog checks)
+                echo "$latest" > "$STATE"   # recorded only AFTER a successful send (also bumps the file mtime the watchdog checks)
             else
                 echo "[watch] export failed; will retry on next poll"
             fi
