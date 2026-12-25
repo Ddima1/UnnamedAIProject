@@ -46,21 +46,12 @@ latest_ready_ckpt() {
 export_gguf() {  # $1 = checkpoint dir -> produces $WORK/camilla-q4.gguf
     local ckpt="$1"
     echo "[export] merging $ckpt on CPU (won't touch the training GPU)"
-    # device_map=cpu so the merge does NOT grab the GPU that training is using.
+    # Streaming merge: holds ~1 GB of weights at a time instead of the whole ~15 GB fp16 7B,
+    # so it can't push GPUServer (15 GB RAM, training running) into swap or the OOM killer.
     # Works for both SFT and GRPO checkpoints: each is a LoRA adapter on the 7B base
     # (the GRPO adapter already incorporates the SFT weights it continued from).
-    python3 - "$ckpt" "$WORK/merged" <<'PY' || return 1
-import sys, torch
-from transformers import AutoModelForCausalLM, AutoTokenizer
-from peft import PeftModel
-ckpt, out = sys.argv[1], sys.argv[2]
-BASE = "Qwen/Qwen2.5-Coder-7B-Instruct"
-tok = AutoTokenizer.from_pretrained(BASE)
-base = AutoModelForCausalLM.from_pretrained(BASE, torch_dtype=torch.float16, device_map="cpu")
-m = PeftModel.from_pretrained(base, ckpt).merge_and_unload()
-m.save_pretrained(out, safe_serialization=True); tok.save_pretrained(out)
-print("merged ->", out)
-PY
+    rm -rf "$WORK/merged"   # leftovers from a failed export; stream_merge.py refuses a non-empty folder
+    python3 "$PROJECT/ml/models/stream_merge.py" "$ckpt" "$WORK/merged" || return 1
     echo "[export] converting -> GGUF -> Q4"
     python3 "$LLAMA/convert_hf_to_gguf.py" "$WORK/merged" \
         --outfile "$WORK/camilla-f16.gguf" --outtype f16 || return 1
