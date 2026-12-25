@@ -38,7 +38,7 @@ clone (`git diff` shows it as `old mode 100644` / `new mode 100755`).
 | `watchdog.sh` | GPUServer | Supervises the cycle: restarts after a crash, sends alerts |
 | `check_metrics.py` | GPUServer | Checks the newest checkpoint's metrics; called by the watchdog |
 | `auto-export.sh` | GPUServer | Turns each new checkpoint into a Q4 GGUF and copies it to the laptop |
-| `backup-model.sh` | GPUServer | Copies the SFT checkpoints to `~/backups/UAIP/checkpoints` |
+| `backup-model.sh` | GPUServer | Copies the checkpoints and finished adapters to `~/backups/UAIP/` |
 | `run-camilia.sh` | laptop | Interactive CLI chat with `artifacts/camilla-q4.gguf` |
 
 On GPUServer, run each long-running script in its own tmux session, e.g.
@@ -184,7 +184,8 @@ The laptop's user, IP and target folder are set at the top of the script.
 ./scripts/backup-model.sh
 ```
 
-No flags. `rsync`s `artifacts/checkpoints/` to `~/backups/UAIP/checkpoints/`.
+No flags. `rsync`s whichever of `artifacts/checkpoints`, `grpo_checkpoints`, `final_adapter` and
+`grpo_adapter` exist to `~/backups/UAIP/<name>/`. Exits 1 if none exist.
 
 ## run-camilia.sh
 
