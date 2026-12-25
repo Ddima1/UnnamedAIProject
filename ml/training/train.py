@@ -15,7 +15,7 @@ import datetime
 import signal
 import requests
 import sys
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import GroupShuffleSplit
 from datasets import Dataset as HFDataset
 from transformers import TrainerCallback
 from trl import SFTConfig, SFTTrainer
@@ -73,8 +73,13 @@ if SUBSET:
     df = df.sample(n=SUBSET, random_state=42).reset_index(drop=True)
     print(f"[SUBSET] Using {len(df)} rows for a validation run")
 
-train_df, test_df = train_test_split(df, test_size=0.1,
-                                      random_state=42)
+# Split by code, not by row: one StackOverflow question has several answers (one row each) and the
+# syntax set repeats snippets, so a row split put the same code on both sides (35.9% of eval rows).
+# Rows are grouped by their code with whitespace collapsed (the same normalisation tensor-cs.py
+# dedupes with), and 10% of the groups are held out, so eval_loss only measures unseen code.
+code_groups = df["code"].map(lambda c: hashlib.blake2b(" ".join(str(c).split()).encode("utf-8"), digest_size=16).hexdigest())
+train_idx, test_idx = next(GroupShuffleSplit(n_splits=1, test_size=0.1, random_state=42).split(df, groups=code_groups))
+train_df, test_df = df.iloc[train_idx], df.iloc[test_idx]
 EVAL_ROWS = 1000   # evaluating all ~12.7k held-out rows takes hours per epoch on the 2060
 if len(test_df) > EVAL_ROWS:
     test_df = test_df.sample(n=EVAL_ROWS, random_state=42)
