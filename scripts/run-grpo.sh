@@ -76,6 +76,10 @@ fi
 mkdir -p "$LOG_DIR"
 LOG="$LOG_DIR/grpo_$(date +%Y%m%d_%H%M%S).log"
 echo "[grpo] starting — logging to $LOG"
+# Same allocator setting as run-training.sh: GRPO alternates generation (growing KV cache) and
+# training on the 8 GB card, the pattern that fragments CUDA memory most; expandable segments
+# let PyTorch reuse that memory instead of failing with an OOM while plenty is free.
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 # tee ignores INT/TERM/HUP: Ctrl+C or a tmux hangup reaches the whole pipeline, and if tee died
 # first, train_grpo.py's next print would fail (broken pipe) before it saved its stop checkpoint.
 # tee still exits normally once train_grpo.py closes the pipe. With pipefail, train_grpo.py's
