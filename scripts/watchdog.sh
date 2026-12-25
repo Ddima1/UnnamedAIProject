@@ -193,6 +193,12 @@ while true; do
 
     else
         # ===== the cycle is NOT running: decide what to do =====
+        # A training stage can outlive run-cycle.sh (e.g. it was killed while train_grpo.py was
+        # saving its stop checkpoint). Restarting now would put a second run on the same GPU and
+        # resume from a half-written checkpoint, so wait for it to exit first.
+        if [ -n "$(train_pid)" ]; then
+            sleep "$POLL"; continue
+        fi
         if [ -f "$STOP_FILE" ]; then                  # 🟢 intentional stop
             notify "⏸ cycle stopped on purpose (.cycle_stop present) — not restarting, watchdog exiting"
             exit 0

@@ -10,13 +10,14 @@ docker in the authoring sandbox). Treat the first GPU run as a smoke test.
 import os
 import sys
 import random
+import signal
 import subprocess
 import requests
 from pathlib import Path
 
 import torch
 from datasets import Dataset
-from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig, TrainerCallback
 from peft import PeftModel
 from trl import GRPOConfig, GRPOTrainer
 
@@ -39,6 +40,80 @@ MAX_COMPLETION_LEN = 512     # must be long enough to emit a full corrected func
 PHRASINGS_PER_PROBLEM = 3    # question phrasings per test-set problem: 30 problems x 3 = 90 prompts
 SAVE_STEPS = 50              # checkpoint interval; also the held-out eval interval, so every checkpoint gets a score
 NUM_GENERATIONS_EVAL = 2     # answers per held-out prompt at each eval (10 prompts -> 20 answers)
+STOP_EXIT_CODE = 130         # exit status after a graceful stop: non-zero, so run-cycle.sh marks the cycle failed
+                             # (the watchdog then resumes it, unless artifacts/.cycle_stop says the stop was on purpose)
+
+# A stop signal (Ctrl+C, watchdog/`kill -TERM`, tmux kill-session / ssh hangup) sets this flag;
+# GracefulStop saves a checkpoint at the next step boundary and ends training, and main()
+# exits with STOP_EXIT_CODE without writing grpo_adapter. A restart with AUTO_RESUME=1 (what
+# run-grpo.sh --resume sets) continues from that checkpoint.
+_STOP_REQUESTED = {"flag": False}
+
+def _request_stop(signum, frame):
+    """Signal handler: ask for a checkpoint + stop; a second signal forces an immediate exit."""
+    name = signal.Signals(signum).name
+    if _STOP_REQUESTED["flag"]:
+        print(f"\n[signal] second {name}: exiting now without a checkpoint")
+        raise KeyboardInterrupt
+    _STOP_REQUESTED["flag"] = True
+    print(f"\n[signal] caught {name}: will checkpoint and stop at the next step boundary "
+          "(send it again to exit at once)")
+
+
+class GracefulStop(TrainerCallback):
+    """After a stop signal, save a checkpoint and end training at the next step boundary."""
+
+    def on_step_end(self, args, state, control, **kwargs):
+        if _STOP_REQUESTED["flag"]:
+            control.should_save = True
+            control.should_training_stop = True
+        return control
+
+
+def find_resume_checkpoint():
+    """Return the checkpoint to resume from, or None for a fresh run.
+
+    Only checkpoints with a trainer_state.json count: transformers writes it last, so a folder
+    without one was cut off mid-save and would crash the resume. With AUTO_RESUME=1 the newest
+    complete checkpoint is used; otherwise the user is asked, and a fresh run over existing
+    checkpoints is refused (run-grpo.sh without --resume archives them first).
+    """
+    def step(p):
+        return int(p.name.split("-")[-1])
+    ckpts = sorted((p for p in Path(OUT_DIR).glob("checkpoint-*") if p.name.split("-")[-1].isdigit()), key=step)
+    if not ckpts:
+        return None
+    complete = [p for p in ckpts if (p / "trainer_state.json").exists()]
+    for p in ckpts:
+        if p not in complete:
+            print(f"[grpo][warn] {p.name} has no trainer_state.json (cut off mid-save): not resuming from it")
+    if not complete:
+        sys.exit(f"[grpo] {OUT_DIR} has only incomplete checkpoints. Move them away, or run "
+                 "`bash scripts/run-grpo.sh` (no --resume) to archive them, then start again.")
+    latest = complete[-1]
+    if os.environ.get("AUTO_RESUME") == "1":
+        print(f"[grpo] AUTO_RESUME: resuming from {latest.name}")
+        return str(latest)
+    try:
+        answer = input(f"[grpo] found {latest.name}. Resume from it? [y/N]: ").strip().lower()
+    except EOFError:   # no terminal (e.g. started from a script without AUTO_RESUME)
+        answer = ""
+    if answer == "y":
+        return str(latest)
+    sys.exit("[grpo] not resuming. Existing checkpoints would be overwritten: run "
+             "`bash scripts/run-grpo.sh` (no --resume) to archive them and start fresh, or set AUTO_RESUME=1.")
+
+
+def _remove_stale_sandboxes():
+    """Remove reward containers left running by a killed run, so they don't hold memory or CPU."""
+    try:
+        ids = subprocess.run(["docker", "ps", "-aq", "--filter", "name=camilla-reward-"],
+                             capture_output=True, text=True, timeout=30).stdout.split()
+        if ids:
+            subprocess.run(["docker", "rm", "-f", *ids], capture_output=True, timeout=60)
+            print(f"[grpo] removed {len(ids)} leftover reward container(s) from an earlier run")
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"[grpo][warn] couldn't clean up old reward containers: {e}")
 
 def _assert_docker_ready():
     for image in IMAGES:  # gcc:13 for the C, python:3.12-slim for the Python
@@ -110,7 +185,11 @@ def load_policy():
 
 
 def main():
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):   # installed first: loading the model takes minutes
+        signal.signal(sig, _request_stop)
     _assert_docker_ready()
+    _remove_stale_sandboxes()
+    resume_path = find_resume_checkpoint()
 
     tokenizer = AutoTokenizer.from_pretrained(BASE)
     if tokenizer.pad_token is None:
@@ -149,7 +228,7 @@ def main():
         # training (the SFT baseline), and finish with the checkpoint that scored best on them
         eval_strategy="steps",
         eval_steps=SAVE_STEPS,
-        eval_on_start=True,
+        eval_on_start=resume_path is None,   # on resume the step-0 baseline is already in trainer_state.json
         num_generations_eval=NUM_GENERATIONS_EVAL,
         per_device_eval_batch_size=NUM_GENERATIONS_EVAL,  # one held-out prompt's answers per eval batch
         load_best_model_at_end=True,
@@ -169,8 +248,15 @@ def main():
         train_dataset=dataset,
         eval_dataset=eval_dataset,
         processing_class=tokenizer,
+        callbacks=[GracefulStop()],
     )
-    trainer.train()
+    if _STOP_REQUESTED["flag"]:   # stop signal arrived while loading: nothing to checkpoint yet
+        sys.exit(STOP_EXIT_CODE)
+    trainer.train(resume_from_checkpoint=resume_path)
+    if _STOP_REQUESTED["flag"]:
+        print(f"[grpo] stopped at step {trainer.state.global_step}: checkpoint saved in {OUT_DIR}, "
+              "grpo_adapter not written. Resume with `bash scripts/run-grpo.sh --resume`.")
+        sys.exit(STOP_EXIT_CODE)
 
     out = str(ARTIFACTS_DIR / "grpo_adapter")
     trainer.save_model(out)   # with load_best_model_at_end this is the best checkpoint on the held-out set
