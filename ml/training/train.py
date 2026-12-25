@@ -80,7 +80,7 @@ if SUBSET:
 code_groups = df["code"].map(lambda c: hashlib.blake2b(" ".join(str(c).split()).encode("utf-8"), digest_size=16).hexdigest())
 train_idx, test_idx = next(GroupShuffleSplit(n_splits=1, test_size=0.1, random_state=42).split(df, groups=code_groups))
 train_df, test_df = df.iloc[train_idx], df.iloc[test_idx]
-EVAL_ROWS = 1000   # evaluating all ~12.7k held-out rows takes hours per epoch on the 2060
+EVAL_ROWS = 500   # evaluated every SAVE_STEPS (~6% extra time); the same rows every eval, so checkpoints compare fairly
 if len(test_df) > EVAL_ROWS:
     test_df = test_df.sample(n=EVAL_ROWS, random_state=42)
 
@@ -189,7 +189,7 @@ test_dataset = to_hf_dataset(test_split_path, tokenizer, max_length=MAX_LENGTH)
 _grad_accum = 8
 _steps_per_epoch = max(1, math.ceil(len(train_dataset) / _grad_accum))
 SAVE_STEPS = 250
-print(f"[checkpoints] {_steps_per_epoch} steps/epoch -> saving every {SAVE_STEPS} steps (~2-3h) + daily + on stop")
+print(f"[checkpoints] {_steps_per_epoch} steps/epoch -> saving + evaluating every {SAVE_STEPS} steps + daily + on stop")
 
 use_cuda = torch.cuda.is_available()
 
@@ -206,7 +206,13 @@ training_args = SFTConfig(
     weight_decay=0.01,
     max_grad_norm=1.0,
     logging_steps=10,
-    eval_strategy="epoch",
+    # evaluate at every checkpoint and keep the best: final_adapter becomes the checkpoint with the
+    # lowest eval_loss (on unseen code, see the grouped split), not whatever epoch 3 ended on
+    eval_strategy="steps",
+    eval_steps=SAVE_STEPS,   # save_steps must be a multiple of eval_steps for load_best_model_at_end
+    load_best_model_at_end=True,
+    metric_for_best_model="eval_loss",
+    greater_is_better=False,
     save_strategy="steps",
     save_steps=SAVE_STEPS,
     save_total_limit=8,
@@ -386,6 +392,6 @@ print("Saving")
 adapter_dir = str(ARTIFACTS_DIR / "final_adapter")
 model.save_pretrained(adapter_dir)
 tokenizer.save_pretrained(adapter_dir)
-print(f"Saved LoRA adapter to {adapter_dir}")
+print(f"Saved LoRA adapter to {adapter_dir} (best eval_loss checkpoint: {trainer.state.best_model_checkpoint})")
 
 run_status_file.write_text("stopped" if _STOP_REQUESTED["flag"] else "complete")
