@@ -33,7 +33,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # 🟢 also correct
 PROJECT_ROOT="${PROJECT_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"   # 🟢 repo root from this script's location (was $HOME/UnnamedAIProject)
 VENV_DIR="${VENV_DIR:-$PROJECT_ROOT/venv}"
 TORCH_INDEX_URL="${TORCH_INDEX_URL:-}"
-DOCKER_IMAGE="gcc:13"
+DOCKER_IMAGES=(gcc:13 python:3.12-slim)   # reward sandboxes: C (SFT debug_reward + GRPO), Python (GRPO)
 # Prefer a torch/bitsandbytes-friendly interpreter; the system python3.14 is too
 # new for many ML wheels, so we skip it in favor of 3.10-3.12.
 PY_CANDIDATES=(python3.12 python3.11 python3.10 python3)
@@ -142,12 +142,14 @@ elif ! docker info >/dev/null 2>&1; then
   _warn "docker daemon not reachable, or '$USER' is not in the 'docker' group."
   _warn "fix: add to the group (needs an admin) then re-login:  sudo usermod -aG docker $USER"
 else
-  if docker image inspect "$DOCKER_IMAGE" >/dev/null 2>&1; then
-    echo "    image present: $DOCKER_IMAGE"
-  else
-    echo "    pulling $DOCKER_IMAGE ..."
-    docker pull "$DOCKER_IMAGE" || _warn "could not pull $DOCKER_IMAGE (check network)."
-  fi
+  for img in "${DOCKER_IMAGES[@]}"; do
+    if docker image inspect "$img" >/dev/null 2>&1; then
+      echo "    image present: $img"
+    else
+      echo "    pulling $img ..."
+      docker pull "$img" || _warn "could not pull $img (check network)."
+    fi
+  done
 fi
 
 # ------------------------------ 9. finish ------------------------------------

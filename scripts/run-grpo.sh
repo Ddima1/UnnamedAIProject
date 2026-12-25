@@ -45,13 +45,16 @@ fi
 set -u
 echo "[env] python: $(command -v python3) ($(python3 --version 2>&1))"
 
-# --- GRPO reward compiles model output in gcc:13 — FATAL if missing (GRPO
-#     without a working reward trains on garbage, so refuse to start) ---
+# --- GRPO reward runs model output against the grpo_testsets/ tests in gcc:13 (C)
+#     and python:3.12-slim (Python) — FATAL if missing (GRPO without a working
+#     reward trains on garbage, so refuse to start) ---
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-  docker image inspect gcc:13 >/dev/null 2>&1 || docker pull gcc:13 || {
-    echo "[grpo] ERROR: couldn't pull gcc:13 — the GRPO reward needs it." >&2; exit 1; }
+  for img in gcc:13 python:3.12-slim; do
+    docker image inspect "$img" >/dev/null 2>&1 || docker pull "$img" || {
+      echo "[grpo] ERROR: couldn't pull $img — the GRPO reward needs it." >&2; exit 1; }
+  done
 else
-  echo "[grpo] ERROR: docker unavailable — the GRPO reward requires the gcc:13 sandbox." >&2
+  echo "[grpo] ERROR: docker unavailable — the GRPO reward requires the gcc:13 and python:3.12-slim sandboxes." >&2
   exit 1
 fi
 
