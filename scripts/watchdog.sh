@@ -7,6 +7,10 @@
 #   * Hang check : a training process alive but GPU stuck at 0% for a while -> wedged.
 #   * Disk       : checkpoints volume filling up -> saves will start failing.
 #   * Export     : auto-export.sh hasn't shipped to the laptop in too long.
+#   * Metrics    : scripts/check_metrics.py reads the newest checkpoint's trainer_state.json and
+#                  flags NaN loss, rising SFT loss, no GRPO learning signal, held-out reward below
+#                  the SFT baseline, memorising, and a held-out plateau. Alert only: it never stops
+#                  the run (see check_metrics.py for the checks and their env-var thresholds).
 #   * Auto-restart: if the CYCLE died (crash / OOM / power), relaunch run-cycle.sh,   # 🟢 real filename is hyphenated
 #                   which resumes where it left off (SFT then GRPO), with a crash-loop cap.
 #   * Alerts     : every event is logged and (optionally) pushed to your phone via ntfy.sh.
@@ -52,6 +56,7 @@ POLL="${POLL:-120}"                 # seconds between checks
 GPU_IDLE_POLLS="${GPU_IDLE_POLLS:-5}"   # consecutive 0% polls before "hang" alert (5*120s = 10 min)
 DISK_USED_ALERT="${DISK_USED_ALERT:-90}"  # alert when the volume is >= this % used
 EXPORT_STALE_HRS="${EXPORT_STALE_HRS:-30}"  # alert if no successful export in this many hours
+METRICS_CHECK="${METRICS_CHECK:-true}"     # run scripts/check_metrics.py each poll (thresholds: its env vars)
 
 AUTO_RESTART="${AUTO_RESTART:-true}"   # relaunch a dead cycle
 MAX_RESTARTS="${MAX_RESTARTS:-3}"      # ...but no more than this many
@@ -115,6 +120,7 @@ idle_count=0
 hang_alerted=0
 disk_alerted=0
 export_alerted=0
+metrics_alert_keys=""   # failed metric checks we last alerted about; empty = none outstanding
 
 notify "watchdog started (poll ${POLL}s, auto-restart=${AUTO_RESTART}, max ${MAX_RESTARTS}/$((RESTART_WINDOW/60))min)"
 
@@ -164,6 +170,25 @@ while true; do
             [ "$export_alerted" -eq 0 ] && { notify "⚠️ no laptop export in ${eage}h — check auto-export / laptop"; export_alerted=1; }
         else
             export_alerted=0
+        fi
+
+        # --- training metrics (alert only) ---
+        # check_metrics.py prints the failed check keys (or ok / nodata) on line 1 and a summary on
+        # line 2. Alert when the set of failed checks changes, so a new checkpoint with the same
+        # problem doesn't re-alert every poll; say so once when everything is back in range.
+        if [ "$METRICS_CHECK" = "true" ]; then
+            mout="$(python3 "$SCRIPT_DIR/check_metrics.py" --project "$PROJECT" 2>&1)"; mrc=$?
+            mkeys="$(printf '%s\n' "$mout" | sed -n 1p)"
+            msummary="$(printf '%s\n' "$mout" | sed -n 2p)"
+            if [ "$mrc" -eq 1 ]; then
+                if [ "$mkeys" != "$metrics_alert_keys" ]; then
+                    notify "⚠️ training metrics out of range [$mkeys] — $msummary"
+                    metrics_alert_keys="$mkeys"
+                fi
+            elif [ "$mrc" -eq 0 ] && [ -n "$metrics_alert_keys" ]; then
+                notify "✅ training metrics back in range — $msummary"
+                metrics_alert_keys=""
+            fi   # exit 2 = no checkpoint yet (or caught mid-write): nothing to report
         fi
 
     else

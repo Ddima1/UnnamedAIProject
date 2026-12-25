@@ -242,6 +242,11 @@ These are standing instructions for anyone (human or agent) editing this project
   may skip the 🟢 change-marking convention. Every commit must have a message, formatted <!-- 🟢 -->
   as `Monica Agent:<Changelog>`; "Monica" is replaced by the name of whoever's AI agent <!-- 🟢 name is whoever's agent commits -->
   is making the change (e.g. `Alex Agent:<Changelog>`). <!-- 🟢 -->
+- **Roles and branches:** any AI agent working on this code (Claude, ChatGPT or any other) is the <!-- 🟢 user-approved rule, added at their request -->
+  project owner's junior software engineer; the owner is the senior developer and the OIC (officer <!-- 🟢 -->
+  in charge) of the project, and has the final say. **Never commit to `main`.** To propose a feature, <!-- 🟢 -->
+  send a standard feature request first (what, why, and the files it touches). The agent may create <!-- 🟢 -->
+  a branch off `main` for that work for the owner to review, but never merges it: the owner decides. <!-- 🟢 -->
 - **Correctness:** make no mistakes. **Validate before declaring done** — `bash -n` for
   shell, `python3 -m py_compile` for Python; run/check output where feasible.
 - **"framework"** = skeleton code + comments explaining what to build.
