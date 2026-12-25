@@ -89,13 +89,13 @@ MAX_LENGTH = 1024
 
 PREFIX_CHARS = MAX_LENGTH * 8   # no row fits in 1024 tokens at over 8 chars/token in practice
 PREFIX_MARGIN = 8   # slack for BPE
-TOKENIZE_VERSION = 2   # bump when the prompt format or tokenizing logic changes
+TOKENIZE_VERSION = 3   # bump when the prompt format or tokenizing logic changes
 CACHE_DIR = DATA_DIR / "tokenized"   # tokenized splits, gitignored
 
 
 def tokenize_rows(codes, questions, explanations, tokenizer, max_length):
     """
-    Tokenize rows to padded ``input_ids``/``attention_mask``/``labels``, dropping rows over ``max_length``.
+    Tokenize rows to unpadded ``input_ids``/``attention_mask``/``labels``, dropping rows over ``max_length``.
 
     Each row is first tokenized only up to ``PREFIX_CHARS`` characters. A row whose
     prefix is already over ``max_length + PREFIX_MARGIN`` tokens is dropped without
@@ -126,16 +126,14 @@ def tokenize_rows(codes, questions, explanations, tokenizer, max_length):
             ids_per_row[i] = ids if len(ids) <= max_length else None
     kept = [i for i, ids in enumerate(ids_per_row) if ids is not None]
     prompt_lens = [len(ids) for ids in tokenizer([prompts[i] for i in kept], add_special_tokens=True)["input_ids"]]
-    pad_id = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else tokenizer.eos_token_id
+    # No padding here: TRL's collator pads each batch to its longest row (input_ids with the pad
+    # token, labels with -100) and keeps these labels as is, so the prompt stays masked.
     encoded = {"input_ids": [], "attention_mask": [], "labels": []}
-    for i, plen in zip(kept, prompt_lens):   # pad to max_length
+    for i, plen in zip(kept, prompt_lens):
         ids = ids_per_row[i]
-        pad = max_length - len(ids)
-        row = {"input_ids": ids, "attention_mask": [1] * len(ids), "labels": [-100] * plen + ids[plen:]}
-        fill = {"input_ids": [pad_id] * pad, "attention_mask": [0] * pad, "labels": [-100] * pad}
-        left = getattr(tokenizer, "padding_side", "right") == "left"
-        for k in encoded:
-            encoded[k].append(fill[k] + row[k] if left else row[k] + fill[k])
+        encoded["input_ids"].append(ids)
+        encoded["attention_mask"].append([1] * len(ids))
+        encoded["labels"].append([-100] * plen + ids[plen:])   # loss only on the answer
     return encoded, len(full_texts) - len(kept)
 
 
