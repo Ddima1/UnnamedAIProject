@@ -268,6 +268,10 @@ Do not readd issues if removed.
 
 <!-- 🟢 full-stack scan, 2026-12-21: each group is ordered most serious first -->
 ### Training pipeline (ml/training, scripts) <!-- 🟢 -->
+- The Mxode C rows have words fused together where the source stripped inline code and links without spaces ("forC/C++to use", "thereference manual"). That's upstream damage that `strip_html` can't undo, in ~30k rows. Low priority: replace or re-scrape the C source when the LeetCode-style data is added. <!-- 🟢 found in pre-training audit -->
+- `run-training.sh` rebuilds the parquet when `tensor-cs.py` changes, but `tensor-cs.py` now takes its questions from `debug_samples.PROMPT_VARIANTS`, so editing that list doesn't trigger a rebuild. Also compare against `ml/training/debug_samples.py`'s mtime (or delete the parquet by hand after changing the phrasings). <!-- 🟢 found in pre-training audit -->
+- GRPO picks its best checkpoint by a noisy score: each `eval_reward` averages 20 answers sampled at temperature 0.8 (2 per held-out prompt), so differences of a tenth or so between checkpoints can be chance. Raise `NUM_GENERATIONS_EVAL` (keeping `per_device_eval_batch_size` divisible by it) if memory and time allow, or treat close scores as ties. <!-- 🟢 found in training audit -->
+- The watchdog waits silently if a training process outlives `run-cycle.sh` (the guard added with GRPO crash safety). If that process hangs instead of exiting, the watchdog never restarts or alerts. Alert once it has waited more than a few polls. <!-- 🟢 found in training audit -->
 - `setup_env.sh --with-vllm` is kept as dead code on purpose: don't remove it. It installs vllm (and §5.6 says it speeds up GRPO generation), but `train_grpo.py` never sets `use_vllm`, because on the 8 GB RTX 2060 vLLM's colocate mode needs a second copy of the 7B beside training (won't fit) and server mode needs a second GPU. Wire it into `GRPOConfig` (`use_vllm=True`) after the planned GPU / training-hardware upgrade. <!-- 🟢 reworded: user keeps the flag until the hardware upgrade -->
 
 ### Server (serve-rs) <!-- 🟢 -->
