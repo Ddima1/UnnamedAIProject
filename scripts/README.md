@@ -1,0 +1,199 @@
+# scripts/
+
+Shell scripts that set up, run, supervise and export Camilla's training, plus the
+metrics checker the watchdog calls. Every script finds the repo root from its own
+location, so they work from any directory on GPUServer and on the laptop.
+
+## Making them runnable
+
+Shell scripts aren't compiled. `chmod +x` marks a file as executable, so you can run it
+as `./script.sh` instead of `bash script.sh`. Do it once per clone:
+
+```bash
+chmod +x scripts/*.sh scripts/*.py
+```
+
+Then run any script by its path, from the repo root or from inside `scripts/`:
+
+```bash
+./scripts/run-cycle.sh          # from the repo root
+cd scripts && ./run-cycle.sh    # or from inside scripts/
+```
+
+`bash scripts/<name>.sh` still works without `chmod`. To check a script's syntax
+without running it: `bash -n scripts/<name>.sh` (for the Python checker,
+`python3 -m py_compile scripts/check_metrics.py`).
+
+Git records the executable bit, so committing after `chmod +x` saves it for every
+clone (`git diff` shows it as `old mode 100644` / `new mode 100755`).
+
+## Overview
+
+| Script | Runs on | What it does |
+|---|---|---|
+| `setup_env.sh` | both | Builds or verifies `venv/` and checks Docker and the GPU |
+| `run-cycle.sh` | GPUServer | Full training cycle: SFT, then GRPO. What the watchdog launches |
+| `run-training.sh` | GPUServer | Stage 1: builds the dataset if needed, then runs SFT (`ml/training/train.py`) |
+| `run-grpo.sh` | GPUServer | Stage 2: GRPO on top of the SFT adapter (`ml/training/train_grpo.py`) |
+| `watchdog.sh` | GPUServer | Supervises the cycle: restarts after a crash, sends alerts |
+| `check_metrics.py` | GPUServer | Checks the newest checkpoint's metrics; called by the watchdog |
+| `auto-export.sh` | GPUServer | Turns each new checkpoint, and each stage's finished adapter, into a Q4 GGUF and copies it to the laptop |
+| `backup-model.sh` | GPUServer | Copies the checkpoints and finished adapters to `~/backups/UAIP/` |
+| `run-camilia.sh` | laptop | Interactive CLI chat with `artifacts/camilla-q4.gguf` |
+
+On GPUServer, run each long-running script in its own tmux session, e.g.
+`tmux new -s training './scripts/run-cycle.sh --fresh'`.
+
+## setup_env.sh
+
+```bash
+./scripts/setup_env.sh [--recreate] [--cpu] [--with-llama] [--with-vllm]
+source scripts/setup_env.sh [flags]   # same, and also activates the venv in this shell
+```
+
+Running it as `./setup_env.sh` can't activate the venv in your shell (a script runs in
+a child process); use `source` for that.
+
+| Flag | Effect |
+|---|---|
+| `--recreate` | Delete `venv/` and build it from scratch |
+| `--cpu` | Install the CPU-only torch wheel (dev machines without a GPU; training needs a GPU) |
+| `--with-llama` | Also build `llama-cpp-python`, needed by `chat.py` / `run-camilia.sh` |
+| `--with-vllm` | Also install vllm. Nothing uses it yet: kept for the planned GPU upgrade |
+
+| Env var | Default | Effect |
+|---|---|---|
+| `PROJECT_ROOT` | the repo this script is in | Repo to set up |
+| `VENV_DIR` | `$PROJECT_ROOT/venv` | Where the venv lives |
+| `TORCH_INDEX_URL` | (pip default) | Pin a torch build, e.g. `https://download.pytorch.org/whl/cu124` |
+
+## run-cycle.sh
+
+```bash
+./scripts/run-cycle.sh            # continue the cycle where it left off (what the watchdog runs)
+./scripts/run-cycle.sh --fresh    # start the whole cycle clean
+```
+
+| Flag | Effect |
+|---|---|
+| (none) | Skip SFT if `artifacts/final_adapter` exists, otherwise resume it; then resume GRPO |
+| `--fresh` | Run both stages fresh (each archives its old checkpoints first) |
+
+Writes `artifacts/.cycle_status` (`running`, `complete` or `failed`), which the
+watchdog reads. Unknown flags are ignored with a warning.
+
+## run-training.sh
+
+```bash
+./scripts/run-training.sh            # fresh SFT run (default)
+./scripts/run-training.sh --resume   # continue from the latest SFT checkpoint
+```
+
+| Flag | Effect |
+|---|---|
+| `--fresh` (default) | Move existing `artifacts/checkpoints/checkpoint-*` to a timestamped backup folder, then train from scratch |
+| `--resume` | Set `AUTO_RESUME=1`, so `train.py` resumes from the latest checkpoint without asking |
+
+Before training it rebuilds `data/debug_explain_pairs_combined.parquet` if the file is
+missing or older than `ml/data/tensor-cs.py`, and pulls the `gcc:13` and
+`python:3.12-slim` Docker images (if Docker is down, training still runs, but the
+`debug_reward` probe is skipped). Output is logged to `artifacts/logs/train_*.log`.
+
+## run-grpo.sh
+
+```bash
+./scripts/run-grpo.sh            # fresh GRPO run (default)
+./scripts/run-grpo.sh --resume   # continue from the newest complete GRPO checkpoint
+```
+
+| Flag | Effect |
+|---|---|
+| `--fresh` (default) | Move existing `artifacts/grpo_checkpoints/checkpoint-*` to a timestamped backup folder |
+| `--resume` | Set `AUTO_RESUME=1`, so `train_grpo.py` resumes from the newest checkpoint that has a `trainer_state.json` |
+
+Needs `artifacts/final_adapter` (from SFT) and Docker with both images; it refuses to
+start without them. Ctrl+C, `kill -TERM` or closing the tmux session saves a
+checkpoint at the next step and exits with status 130; `--resume` continues from it.
+Output is logged to `artifacts/logs/grpo_*.log`.
+
+## watchdog.sh
+
+```bash
+NTFY_TOPIC=my-secret-topic ./scripts/watchdog.sh
+```
+
+No flags; everything is set with environment variables:
+
+| Env var | Default | Effect |
+|---|---|---|
+| `NTFY_TOPIC` | (empty) | ntfy.sh topic for phone alerts; empty = log only |
+| `POLL` | `120` | Seconds between checks |
+| `GPU_IDLE_POLLS` | `5` | Polls at 0% GPU (training process alive) before a hang alert |
+| `DISK_USED_ALERT` | `90` | Alert when the disk is at least this % full |
+| `EXPORT_STALE_HRS` | `30` | Alert if `auto-export.sh` hasn't delivered in this many hours |
+| `METRICS_CHECK` | `true` | Run `check_metrics.py` every poll (`false` turns it off) |
+| `AUTO_RESTART` | `true` | Relaunch `run-cycle.sh` when the cycle dies |
+| `MAX_RESTARTS` | `3` | ...at most this many times... |
+| `RESTART_WINDOW` | `3600` | ...within this many seconds, then give up (crash-loop guard) |
+| `SESSION` | `training` | tmux session the cycle runs in |
+| `PROJECT` | the repo this script is in | Repo to supervise |
+| `VENV` | `$PROJECT/venv` | venv to use |
+
+Control files in `artifacts/`:
+
+- `touch artifacts/.cycle_stop`, then close the training tmux session: stop on purpose,
+  no restart (delete the file before the next run).
+- `touch artifacts/.watchdog_pause`: pause the watchdog without stopping training
+  (delete it to resume).
+
+## check_metrics.py
+
+```bash
+./scripts/check_metrics.py [--project REPO_ROOT]
+```
+
+Reads the newest checkpoint's `trainer_state.json` (SFT or GRPO) and prints two lines:
+the failed check names (or `ok` / `nodata`), then a summary. Exit status: 0 healthy,
+1 a check failed, 2 no data yet.
+
+| Option / env var | Default | Effect |
+|---|---|---|
+| `--project` | the repo this script is in | Repo whose `artifacts/` to read |
+| `METRIC_WINDOW` | `20` | Logged entries per window for the loss and signal checks |
+| `LOSS_RISE_PCT` | `25` | SFT: alert when the windowed mean loss rises by this % |
+| `ZERO_STD_FRAC` | `0.9` | GRPO: alert when more than this fraction of groups have identical rewards |
+| `BELOW_BASELINE_EVALS` | `3` | GRPO: evals in a row below the SFT baseline before alerting (also used by `memorising`) |
+| `MEMO_GAP` | `0.5` | GRPO: train reward minus held-out reward that counts as memorising |
+| `PLATEAU_EVALS` | `5` | GRPO: evals without a new best held-out score before alerting |
+
+## auto-export.sh
+
+```bash
+./scripts/auto-export.sh
+```
+
+No flags. Every 5 minutes it looks for the newest complete model: a checkpoint of either
+stage, or a finished `final_adapter` / `grpo_adapter`. During a stage that's the latest
+checkpoint; when the stage ends it's the finished adapter, which for GRPO is the checkpoint
+that scored best on the held-out problems, not necessarily the last one. It merges it into the base model (`ml/models/stream_merge.py`), converts it to a Q4_K_M
+GGUF with llama.cpp (expects a build in `scripts/llama.cpp`), and copies it to the
+laptop over scp (key-based SSH; retries every 30 minutes while the laptop is offline).
+The laptop's user, IP and target folder are set at the top of the script.
+
+## backup-model.sh
+
+```bash
+./scripts/backup-model.sh
+```
+
+No flags. `rsync`s whichever of `artifacts/checkpoints`, `grpo_checkpoints`, `final_adapter` and
+`grpo_adapter` exist to `~/backups/UAIP/<name>/`. Exits 1 if none exist.
+
+## run-camilia.sh
+
+```bash
+./scripts/run-camilia.sh
+```
+
+No flags. Activates the venv and starts `ml/models/chat.py` on
+`artifacts/camilla-q4.gguf`. Needs `setup_env.sh --with-llama` first.

@@ -238,6 +238,15 @@ These are standing instructions for anyone (human or agent) editing this project
 - **Editor:** vim, not nano.
 - **Change marking:** mark every changed line with a trailing **🟢** comment stating the
   reason; **change only the lines directed** — never adjacent/unrelated code.
+- **Commits:** a change the user explicitly approves for committing (they must say so) <!-- 🟢 user-approved rule, added at their request -->
+  may skip the 🟢 change-marking convention. Every commit must have a message, formatted <!-- 🟢 -->
+  as `Monica Agent:<Changelog>`; "Monica" is replaced by the name of whoever's AI agent <!-- 🟢 name is whoever's agent commits -->
+  is making the change (e.g. `Alex Agent:<Changelog>`). <!-- 🟢 -->
+- **Roles and branches:** any AI agent working on this code (Claude, ChatGPT or any other) is the <!-- 🟢 user-approved rule, added at their request -->
+  project owner's junior software engineer; the owner is the senior developer and the OIC (officer <!-- 🟢 -->
+  in charge) of the project, and has the final say. **Never commit to `main`.** To propose a feature, <!-- 🟢 -->
+  send a standard feature request first (what, why, and the files it touches). The agent may create <!-- 🟢 -->
+  a branch off `main` for that work for the owner to review, but never merges it: the owner decides. <!-- 🟢 -->
 - **Correctness:** make no mistakes. **Validate before declaring done** — `bash -n` for
   shell, `python3 -m py_compile` for Python; run/check output where feasible.
 - **"framework"** = skeleton code + comments explaining what to build.
@@ -259,12 +268,11 @@ Do not readd issues if removed.
 
 <!-- 🟢 full-stack scan, 2026-12-21: each group is ordered most serious first -->
 ### Training pipeline (ml/training, scripts) <!-- 🟢 -->
-- Completion-only loss may not be applied. `train.py` pre-tokenizes with its own `labels` (prompt masked) and pads every row to `MAX_LENGTH`, but recent TRL `SFTTrainer` collators rebuild `labels` from `input_ids` (+ `completion_mask`), which would train on the prompt and on the pad tokens. Verify on GPUServer with the installed TRL; if so, pass `prompt`/`completion` columns (or a `completion_mask`) and let TRL tokenize and pad dynamically. <!-- 🟢 -->
-- Keep `MAX_LENGTH = 1024` (it stopped the 8 GB OOM crashes on GPUServer), but stop truncating to it. `to_hf_dataset` (`train.py`) cuts every row at 1024 tokens, so long rows lose the end of the answer and the EOS token (the model learns to stop mid-answer), and rows whose prompt alone is over 1024 tokens have every label masked (no signal, possible NaN loss). Suggested fix: drop rows whose full prompt + answer + EOS is over 1024 tokens before training, so no row is truncated and peak memory stays the same. Also replace `padding="max_length"` with per-batch padding, which cuts the compute and memory spent on padding tokens for shorter rows. <!-- 🟢 reworded: MAX_LENGTH 1024 is the OOM fix and stays; the issue is truncation, with a suggested fix -->
-- GRPO trains on a single problem. `train_grpo.py` builds its dataset from the 15 `PROMPT_VARIANTS` around one `BAD_CODE` (`findMedianSortedArrays`), so stage 2 can only learn to reproduce that one fix. It needs a set of buggy programs with tests. <!-- 🟢 -->
-- `train_grpo.py` has none of the SFT stage's safety: no SIGTERM/checkpoint-on-stop, no `.run_status`, and no `resume_from_checkpoint` (`run-grpo.sh --resume` only skips archiving). A crash or watchdog restart restarts GRPO from scratch. <!-- 🟢 -->
-- `GenerationCheck` (`train.py`) generates 512 tokens with `use_cache=False` (set for gradient checkpointing in `model.py`), so each check reruns attention over the whole sequence per token and is very slow on the 2060. Pass `use_cache=True` to `model.generate`. <!-- 🟢 -->
-- The reward harness fails correct answers that include a `main()`. `debug_samples.py` appends its own `int main`, so a model answer with a test `main` fails to compile and scores -1.0. Strip or rename the model's `main` before building the harness. <!-- 🟢 -->
+- The Mxode C rows have words fused together where the source stripped inline code and links without spaces ("forC/C++to use", "thereference manual"). That's upstream damage that `strip_html` can't undo, in ~30k rows. Low priority: replace or re-scrape the C source when the LeetCode-style data is added. <!-- 🟢 found in pre-training audit -->
+- `run-training.sh` rebuilds the parquet when `tensor-cs.py` changes, but `tensor-cs.py` now takes its questions from `debug_samples.PROMPT_VARIANTS`, so editing that list doesn't trigger a rebuild. Also compare against `ml/training/debug_samples.py`'s mtime (or delete the parquet by hand after changing the phrasings). <!-- 🟢 found in pre-training audit -->
+- GRPO picks its best checkpoint by a noisy score: each `eval_reward` averages 20 answers sampled at temperature 0.8 (2 per held-out prompt), so differences of a tenth or so between checkpoints can be chance. Raise `NUM_GENERATIONS_EVAL` (keeping `per_device_eval_batch_size` divisible by it) if memory and time allow, or treat close scores as ties. <!-- 🟢 found in training audit -->
+- The watchdog waits silently if a training process outlives `run-cycle.sh` (the guard added with GRPO crash safety). If that process hangs instead of exiting, the watchdog never restarts or alerts. Alert once it has waited more than a few polls. <!-- 🟢 found in training audit -->
+- `setup_env.sh --with-vllm` is kept as dead code on purpose: don't remove it. It installs vllm (and §5.6 says it speeds up GRPO generation), but `train_grpo.py` never sets `use_vllm`, because on the 8 GB RTX 2060 vLLM's colocate mode needs a second copy of the 7B beside training (won't fit) and server mode needs a second GPU. Wire it into `GRPOConfig` (`use_vllm=True`) after the planned GPU / training-hardware upgrade. <!-- 🟢 reworded: user keeps the flag until the hardware upgrade -->
 
 ### Server (serve-rs) <!-- 🟢 -->
 - `ask()` (`serve-rs/src/lib.rs`) drops tokens. It parses each network chunk with `text.lines()` and has no carry-over buffer, so an NDJSON line split across two chunks fails to parse and is lost. `from_utf8_lossy` per chunk can also break a multi-byte character at a chunk edge. Buffer the bytes and only parse complete lines. <!-- 🟢 -->

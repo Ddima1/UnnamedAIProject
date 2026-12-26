@@ -40,3 +40,5 @@ __pycache__/
 # Tauri desktop app: build output and generated capability schemas
 /desktop/target/
 /desktop/gen/
+# Tokenized training splits cached by ml/training/train.py (rebuilt automatically) 🟢 new
+/data/tokenized/

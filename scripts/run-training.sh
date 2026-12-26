@@ -26,15 +26,23 @@ fi
 set -u
 echo "[env] python: $(command -v python3) ($(python3 --version 2>&1))"
 
-# Docker reward sandbox (train.py compiles model output in gcc:13) — non-fatal
+# Docker reward sandboxes (train.py's GenerationCheck runs test-set answers in gcc:13 / python:3.12-slim) — non-fatal
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-  docker image inspect gcc:13 >/dev/null 2>&1 || docker pull gcc:13 \
-    || echo "[warn] couldn't pull gcc:13 — debug_reward will be skipped"
+  for img in gcc:13 python:3.12-slim; do
+    docker image inspect "$img" >/dev/null 2>&1 || docker pull "$img" \
+      || echo "[warn] couldn't pull $img — debug_reward will be skipped for those problems"
+  done
 else
   echo "[warn] docker unavailable — training runs, but debug_reward won't be logged"
 fi
 
-[[ -f "$DATA_DIR/debug_explain_pairs_combined.parquet" ]] || python3 "$PROJECT/ml/data/tensor-cs.py"
+# Build the SFT dataset if it's missing, or rebuild it if tensor-cs.py has changed since it was built:
+# the parquet is tracked in git, so a plain "is it missing" check would keep training on a stale copy
+# after a fix to tensor-cs.py. (-nt is also true when the parquet doesn't exist.)
+if [[ "$PROJECT/ml/data/tensor-cs.py" -nt "$DATA_DIR/debug_explain_pairs_combined.parquet" ]]; then
+  echo "[data] debug_explain_pairs_combined.parquet is missing or older than tensor-cs.py: rebuilding"
+  python3 "$PROJECT/ml/data/tensor-cs.py"
+fi
 # engineering_math_combined.parquet is no longer built here: train.py doesn't use it (run ml/data/tensor-engineering.py by hand for the Math/Eng adapter)  # 🟢 was built on every fresh machine
 
 # 7B base => old 3B checkpoints are INCOMPATIBLE. Fresh (default) archives them so
@@ -54,4 +62,7 @@ mkdir -p "$LOG_DIR"
 LOG="$LOG_DIR/train_$(date +%Y%m%d_%H%M%S).log"
 echo "[train] starting — logging to $LOG"
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
-python3 "$PROJECT/ml/training/train.py" 2>&1 | tee "$LOG"  # 🟢 was `tee "$LOG"c` (stray "c" wrote the log to train_*.logc)
+# tee ignores INT/TERM/HUP: Ctrl+C or a tmux hangup reaches the whole pipeline, and if tee died
+# first, train.py's next print would fail (broken pipe) before it saved its stop checkpoint.
+# tee still exits normally once train.py closes the pipe.
+python3 "$PROJECT/ml/training/train.py" 2>&1 | (trap '' INT TERM HUP; exec tee "$LOG")
