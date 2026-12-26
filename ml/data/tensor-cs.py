@@ -113,6 +113,21 @@ print(f"  Prepared: {len(syntax_out)} syntax rows")
 
 combined = pd.concat([py_out, c_out, syntax_out], ignore_index=True)
 
+
+def trim_blank_edges(text):
+    """Drop leading blank lines and trailing whitespace, keeping the first line's indentation.
+
+    The C rows start with a newline; in an answer it merges with the prompt's final ":\n" into one
+    ":\n\n" token, so those rows never contained the ":\n" token every real prompt ends with (and
+    the prompt/answer boundary in train.py's label mask was off by one token). Only blank lines are
+    removed at the start, because a syntax row's leading indentation can be the bug itself.
+    """
+    return re.sub(r"\A(?:[ \t]*\r?\n)+", "", str(text)).rstrip()
+
+
+combined["code"] = combined["code"].map(trim_blank_edges)
+combined["explanation"] = combined["explanation"].map(trim_blank_edges)
+
 def row_hash(code, explanation):
     """Return a digest of a row's code and explanation with whitespace runs collapsed."""
     norm = " ".join(str(code).split()) + "\0" + " ".join(str(explanation).split())   # \0 keeps the two fields apart
