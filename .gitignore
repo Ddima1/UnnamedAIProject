@@ -33,7 +33,6 @@ bin/
 /working-models/
 /.idea/
 /serve-rs/target/
-/serve-rs/target/
 /.claude/
 # Python bytecode: never commit (CLAUDE.md, Git section)
 __pycache__/
@@ -42,3 +41,6 @@ __pycache__/
 /desktop/gen/
 # Tokenized training splits cached by ml/training/train.py (rebuilt automatically) 🟢 new
 /data/tokenized/
+# Datasets built by ml/data/tensor-*.py and the train/test splits train.py writes: rebuilt on demand,
+# and the ~82 MB SFT parquet alone would hit Cloudflare's ~100 MB push cap
+/data/*.parquet
