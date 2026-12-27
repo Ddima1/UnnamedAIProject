@@ -146,6 +146,8 @@ No flags; everything is set with environment variables:
 | `LAPTOP_HOST` | `100.124.140.17` | Laptop whose ssh port (auto-export's target) is checked; empty = don't check |
 | `LAPTOP_DOWN_HRS` | `12` | Alert when the laptop has been unreachable this long |
 | `DIGEST_HOUR` | `9` | Local hour (0–23) of the daily summary; empty = no digest |
+| `THROUGHPUT_DROP_PCT` | `40` | Alert when the newest checkpoint interval is this % slower than the earlier ones |
+| `THROUGHPUT_MIN_INTERVALS` | `3` | Checkpoint intervals (since the training process started) needed before judging throughput |
 | `QUIET_HOURS` | (empty) | e.g. `23-7`: in these hours only urgent and high alerts are pushed (all are logged) |
 | `RATE_LIMIT_SECS` | `1800` | The same alert is pushed at most once per this many seconds (urgent ones always) |
 | `AUTO_RESTART` | `true` | Relaunch `run-cycle.sh` when the cycle dies |
@@ -155,7 +157,8 @@ No flags; everything is set with environment variables:
 | `PROJECT` | the repo this script is in | Repo to supervise |
 | `VENV` | `$PROJECT/venv` | venv to use |
 
-What it alerts on, beyond restarts: GPU at 0% (hang), no new checkpoint, GPU temperature,
+What it alerts on, beyond restarts: each stage starting, 25/50/75% progress with steps/hour
+and an ETA, each finished adapter being saved, a throughput drop, GPU at 0% (hang), no new checkpoint, GPU temperature,
 throttling and VRAM, RAM, swap and kernel OOM kills, disk, stale laptop exports, Docker and
 leaked reward containers (GRPO), MLflow and the laptop being unreachable, new tracebacks,
 CUDA OOMs, label-check stops, `[grpo][warn]` lines and NaN losses in the newest logs, and

@@ -6,6 +6,8 @@
 #   * Liveness   : is the full-cycle orchestrator (run-cycle.sh) still alive?   # 🟢 real filename is hyphenated
 #   * Hang check : a training process alive but GPU stuck at 0% for a while -> wedged.
 #   * Stale ckpt : training alive but no new checkpoint in ~2x the usual interval -> stuck, or saves failing.
+#   * Progress   : 25/50/75% of each stage with steps/hour and an ETA; stage started; adapter saved.
+#   * Throughput : steps/hour between the last two checkpoints fell well below this run's average.
 #   * GPU health : temperature, thermal/hardware throttling, VRAM nearly full.
 #   * Memory     : RAM and swap use, and kernel OOM-killer kills (with the killed process's name).
 #   * Disk       : checkpoints volume filling up -> saves will start failing.
@@ -20,7 +22,7 @@
 #   * Orphans    : a training process that outlived run-cycle.sh for too long (probably hung).
 #   * Auto-restart: if the CYCLE died (crash / OOM / power), relaunch run-cycle.sh,   # 🟢 real filename is hyphenated
 #                   which resumes where it left off (SFT then GRPO), with a crash-loop cap.
-#   * Digest     : one summary a day (stage, step, metrics, disk, RAM, GPU, restarts).
+#   * Digest     : one summary a day (stage, step, ETA, metrics, disk, RAM, GPU, restarts).
 #   * Alerts     : every event is logged and (optionally) pushed to your phone via ntfy.sh, with
 #                  an ntfy priority per alert, optional quiet hours and a per-alert rate limit.
 #
@@ -65,6 +67,7 @@ LOG_DIR="$PROJECT/artifacts/logs"
 LOG="$LOG_DIR/watchdog.log"                       # 🟢 artifacts/logs (matches the run scripts)
 RESTART_LOG="$PROJECT/artifacts/.watchdog_restarts"  # timestamps of recent restarts
 DIGEST_STATE="$PROJECT/artifacts/.watchdog_digest"   # date of the last daily digest, so a restarted watchdog doesn't resend it
+PROGRESS_STATE="$PROJECT/artifacts/.watchdog_progress"  # "stage step milestone" per stage, so a restarted watchdog doesn't resend milestones
 
 POLL="${POLL:-120}"                 # seconds between checks
 GPU_IDLE_POLLS="${GPU_IDLE_POLLS:-5}"   # consecutive 0% polls before "hang" alert (5*120s = 10 min)
@@ -86,6 +89,8 @@ MLFLOW_URL="${MLFLOW_URL:-http://100.83.36.127:5000}"   # tracking server train.
 LAPTOP_HOST="${LAPTOP_HOST:-100.124.140.17}"            # auto-export.sh's scp target (port 22); empty = don't check
 LAPTOP_DOWN_HRS="${LAPTOP_DOWN_HRS:-12}"   # alert when the laptop's ssh has been unreachable this long
 DIGEST_HOUR="${DIGEST_HOUR:-9}"            # local hour (0-23) for the daily digest; empty = no digest
+THROUGHPUT_DROP_PCT="${THROUGHPUT_DROP_PCT:-40}"          # alert when the newest checkpoint interval is this % slower than the run's earlier ones
+THROUGHPUT_MIN_INTERVALS="${THROUGHPUT_MIN_INTERVALS:-3}" # checkpoint intervals (this process) needed before judging throughput
 
 AUTO_RESTART="${AUTO_RESTART:-true}"   # relaunch a dead cycle
 MAX_RESTARTS="${MAX_RESTARTS:-3}"      # ...but no more than this many
@@ -242,6 +247,59 @@ newest_ckpt() {
     done
 }
 
+# Epoch at which a process started (now, if it's gone).
+proc_start() {
+    local up; up=$(ps -o etimes= -p "$1" 2>/dev/null | tr -dc '0-9')
+    echo $(( $(date +%s) - ${up:-0} ))
+}
+
+# "step epoch" of a stage's complete checkpoints saved at or after epoch SINCE, newest first.
+# The step comes from the checkpoint-N folder name, the time from its trainer_state.json.
+ckpt_points() {
+    local f d t
+    ls -t "$(stage_ckpt_dir "$1")"/checkpoint-*/trainer_state.json 2>/dev/null | while read -r f; do
+        t=$(stat -c %Y "$f" 2>/dev/null) || continue
+        [ "$t" -ge "${2:-0}" ] || continue
+        d="${f%/trainer_state.json}"; echo "${d##*checkpoint-} $t"
+    done
+}
+
+# Training speed from the checkpoints ckpt_points lists, in steps/hour:
+# "overall newest_interval earlier_intervals_avg n_intervals"; empty if there are under 2.
+stage_rates() {
+    ckpt_points "$1" "$2" | tac | awk '
+        { s[NR] = $1; t[NR] = $2 }
+        END {
+            if (NR < 2 || t[NR] <= t[1]) exit
+            n = 0
+            for (i = 2; i <= NR; i++) { dt = t[i] - t[i-1]; if (dt > 0) r[++n] = (s[i] - s[i-1]) * 3600 / dt }
+            if (n == 0) exit
+            earlier = 0; for (i = 1; i < n; i++) earlier += r[i]; if (n > 1) earlier /= (n - 1)
+            printf "%.2f %.2f %.2f %d\n", (s[NR] - s[1]) * 3600 / (t[NR] - t[1]), r[n], earlier, n
+        }'
+}
+
+# "2d 5h" / "5h 20m" / "40m" from a (fractional) number of hours.
+fmt_hours() {
+    awk -v h="$1" 'BEGIN { m = int(h * 60 + 0.5); d = int(m / 1440); m -= d * 1440; hh = int(m / 60); m -= hh * 60
+        if (d) printf "%dd %dh\n", d, hh; else if (hh) printf "%dh %dm\n", hh, m; else printf "%dm\n", m }'
+}
+
+# "N steps/h, ETA X" for a stage at STEP of MAX, measured on the checkpoints this process
+# (started at epoch SINCE) saved, else on all of them; empty if there aren't 2 to measure.
+eta_text() {
+    local rates rate hours
+    rates="$(stage_rates "$1" "$4")"
+    [ -n "$rates" ] || rates="$(stage_rates "$1" 0)"
+    read -r rate _ <<< "$rates"
+    [ -n "$rate" ] || return 0
+    hours="$(awk -v r="$rate" -v s="$2" -v m="$3" 'BEGIN { if (r > 0 && m > s) printf "%.4f", (m - s) / r }')"
+    if [ -n "$hours" ]; then echo "$rate steps/h, ETA $(fmt_hours "$hours")"; else echo "$rate steps/h"; fi
+}
+
+# Modification time of a finished adapter's weights (0 if it doesn't exist).
+adapter_mtime() { stat -c %Y "$PROJECT/artifacts/$1/adapter_model.safetensors" 2>/dev/null || echo 0; }
+
 # The newest SFT log and the newest GRPO log (whichever exist).
 newest_logs() {
     ls -t "$LOG_DIR"/train_*.log 2>/dev/null | head -1
@@ -289,7 +347,7 @@ send_digest() {
     local today; today="$(date +%F)"
     [ "$((10#$(date +%H)))" -ge "$((10#$DIGEST_HOUR))" ] || return 0
     [ "$(cat "$DIGEST_STATE" 2>/dev/null)" = "$today" ] && return 0
-    local pid stage ck prog step max pct line ram swap gs temp used total
+    local pid stage ck prog step max pct line ram swap gs temp used total eta
     pid="$(train_pid)"; stage="$(train_stage "$pid")"
     line="📋 daily: cycle=$(cat "$CYCLE_STATUS" 2>/dev/null || echo unknown)"
     if [ -n "$stage" ]; then
@@ -299,6 +357,8 @@ send_digest() {
             prog="$(ckpt_progress "$ck")"; read -r step max <<< "$prog"
             if [[ "${max:-}" =~ ^[0-9]+$ ]] && [ "$max" -gt 0 ]; then
                 pct=$((step * 100 / max)); line+=", step $step/$max ($pct%)"
+                eta="$(eta_text "$stage" "$step" "$max" "$(proc_start "$pid")")"
+                [ -n "$eta" ] && line+=", $eta"
             fi
             line+=", newest $(basename "$ck") $(( ($(date +%s) - $(stat -c %Y "$ck/trainer_state.json")) / 60 )) min ago"
         fi
@@ -345,6 +405,9 @@ containers_alerted=0
 docker_fails=0; docker_alerted=0
 mlflow_fails=0; mlflow_alerted=0
 laptop_seen=$(date +%s); laptop_alerted=0
+throughput_alerted=0
+last_stage="$(train_stage "$(train_pid)")"   # stage-start alerts fire when this changes
+sft_adapter_seen=$(adapter_mtime final_adapter); grpo_adapter_seen=$(adapter_mtime grpo_adapter)
 
 oom_seen=$(oom_lines | wc -l)    # OOM kills before the watchdog started aren't news
 while read -r f; do             # existing logs: scan only what's written from now on
@@ -373,6 +436,16 @@ while true; do
     oom_seen=$noom
     scan_logs
     send_digest
+    t=$(adapter_mtime final_adapter)
+    if [ "$t" -gt "$sft_adapter_seen" ]; then
+        notify default sft_adapter "💾 SFT ended: final_adapter saved (the checkpoint with the lowest eval_loss)"
+        sft_adapter_seen=$t
+    fi
+    t=$(adapter_mtime grpo_adapter)
+    if [ "$t" -gt "$grpo_adapter_seen" ]; then
+        notify default grpo_adapter "💾 GRPO ended: grpo_adapter saved (the checkpoint with the best held-out reward)"
+        grpo_adapter_seen=$t
+    fi
 
     if [ -n "$cpid" ]; then
         # ===== cycle in progress: health checks =====
@@ -416,6 +489,49 @@ while true; do
                 if [ $((now - ref)) -ge "$limit" ] && [ "$ckpt_alerted" -eq 0 ]; then
                     notify default ckpt "⚠️ ${stage^^}: no new checkpoint in $(( (now - ref) / 60 )) min (limit $((limit / 60)) min) while PID $tpid is alive — stuck, or saves failing"
                     ckpt_alerted=1
+                fi
+            fi
+
+            # --- stage started ---
+            if [ -n "$stage" ] && [ "$stage" != "$last_stage" ]; then
+                notify default "stage:$stage" "▶ ${stage^^} stage started (PID $tpid)"
+                last_stage="$stage"; throughput_alerted=0
+            fi
+
+            # --- progress milestones (25/50/75%; 100% is the adapter-saved alert) ---
+            # PROGRESS_STATE keeps the last step and milestone per stage. A step lower than the
+            # last one seen means a fresh run of that stage, so its milestones start over.
+            ck="$(newest_ckpt "$stage")"
+            if [ -n "$stage" ] && [ -n "$ck" ]; then
+                read -r step max <<< "$(ckpt_progress "$ck")"
+                if [[ "${step:-}" =~ ^[0-9]+$ && "${max:-}" =~ ^[0-9]+$ ]] && [ "$max" -gt 0 ]; then
+                    pct=$((step * 100 / max))
+                    read -r _ pstep pmile <<< "$(grep "^$stage " "$PROGRESS_STATE" 2>/dev/null)"
+                    pstep="${pstep:-0}"; pmile="${pmile:-0}"
+                    [ "$step" -lt "$pstep" ] && pmile=0
+                    mile=0
+                    for m in 25 50 75; do [ "$pct" -ge "$m" ] && mile=$m; done
+                    if [ "$mile" -gt "$pmile" ]; then
+                        eta="$(eta_text "$stage" "$step" "$max" "$(proc_start "$tpid")")"
+                        notify low "progress:$stage:$mile" "📈 ${stage^^} ${mile}% (step $step/$max)${eta:+, $eta}"
+                        pmile=$mile
+                    fi
+                    { grep -v "^$stage " "$PROGRESS_STATE" 2>/dev/null; echo "$stage $step $pmile"; } > "$PROGRESS_STATE.tmp" \
+                        && mv "$PROGRESS_STATE.tmp" "$PROGRESS_STATE"
+                fi
+            fi
+
+            # --- throughput drop ---
+            # Compares the newest checkpoint interval with the average of the earlier ones, using
+            # only checkpoints this process saved, so downtime before a restart doesn't count.
+            if [ -n "$stage" ]; then
+                read -r _ rnew rold nint <<< "$(stage_rates "$stage" "$(proc_start "$tpid")")"
+                if [[ "${nint:-0}" =~ ^[0-9]+$ ]] && [ "${nint:-0}" -ge "$THROUGHPUT_MIN_INTERVALS" ]; then
+                    if awk -v n="$rnew" -v o="$rold" -v p="$THROUGHPUT_DROP_PCT" 'BEGIN { exit !(o > 0 && n < o * (100 - p) / 100) }'; then
+                        [ "$throughput_alerted" -eq 0 ] && { notify default throughput "🐢 ${stage^^} slowed to $rnew steps/h (was $rold) — throttling, swapping or another process on the GPU?"; throughput_alerted=1; }
+                    elif [ "$throughput_alerted" -eq 1 ]; then
+                        notify low throughput_ok "✅ ${stage^^} throughput back to $rnew steps/h"; throughput_alerted=0
+                    fi
                 fi
             fi
         else
