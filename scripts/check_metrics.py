@@ -10,6 +10,9 @@ every checkpoint save (every 250 steps for SFT, 10 for GRPO).
 Checks:
     nan_loss        SFT + GRPO  a recent ``loss`` / ``grad_norm`` is NaN or infinite
     loss_rising     SFT         mean loss of the last window is LOSS_RISE_PCT % above the window before
+    overfitting     SFT         eval_loss rose at each of the last OVERFIT_EVALS evals, or the gap between
+                                eval_loss and the training loss widened at each of them while eval_loss
+                                is above its best
     no_signal       GRPO        ``frac_reward_zero_std`` > ZERO_STD_FRAC over the last window, so most
                                 groups gave all their answers the same reward and GRPO can't learn
     below_baseline  GRPO        the last BELOW_BASELINE_EVALS held-out ``eval_reward`` scores are all
@@ -17,11 +20,16 @@ Checks:
     memorising      GRPO        training ``reward`` minus held-out ``eval_reward`` is over MEMO_GAP and
                                 has grown across the last BELOW_BASELINE_EVALS evals
     plateau         GRPO        the best ``eval_reward`` hasn't improved in PLATEAU_EVALS evals
+    clipped         GRPO        over CLIPPED_FRAC of the last window's answers hit the completion length
+                                limit (``completions/clipped_ratio``), so their fixes are cut off
+    sandbox_failing GRPO        over SANDBOX_NAN_FRAC of the last window's steps have a NaN ``reward``:
+                                every answer's sandbox run failed (Docker down or erroring)
 
 Thresholds come from environment variables, so they can be set when starting
 the watchdog (e.g. ``MEMO_GAP=0.4 bash scripts/watchdog.sh``):
     METRIC_WINDOW (20), LOSS_RISE_PCT (25), ZERO_STD_FRAC (0.9),
-    BELOW_BASELINE_EVALS (3), MEMO_GAP (0.5), PLATEAU_EVALS (5)
+    BELOW_BASELINE_EVALS (3), MEMO_GAP (0.5), PLATEAU_EVALS (5),
+    OVERFIT_EVALS (3), CLIPPED_FRAC (0.5), SANDBOX_NAN_FRAC (0.1)
 
 Output is two lines: the comma-separated keys of the failed checks (``ok`` if
 none, ``nodata`` if there is nothing to check yet), then a one-line human summary.
@@ -54,10 +62,12 @@ def _env_float(name, default):
 WINDOW = int(_env_float("METRIC_WINDOW", 20))              # logged entries per window (SFT logs every 10 steps, GRPO every step)
 LOSS_RISE_PCT = _env_float("LOSS_RISE_PCT", 25)            # % rise of windowed mean loss that counts as diverging
 ZERO_STD_FRAC = _env_float("ZERO_STD_FRAC", 0.9)           # frac_reward_zero_std above this = no learning signal
-BELOW_BASELINE_EVALS = int(_env_float("BELOW_BASELINE_EVALS", 3))  # consecutive evals for below_baseline / memorising
-MEMO_GAP = _env_float("MEMO_GAP", 0.5)                     # train reward - held-out reward that counts as memorising
+BELOW_BASELINE_EVALS = int(_env_float("BELOW_BASELINE_EVALS", 3))  # consecutive evals for below_baseline / memorizing
+MEMO_GAP = _env_float("MEMO_GAP", 0.5)                     # train reward - held-out reward that counts as memorizing
 PLATEAU_EVALS = int(_env_float("PLATEAU_EVALS", 5))        # evals without a new best held-out score
-
+OVERFIT_EVALS = int(_env_float("OVERFIT_EVALS", 3))        # SFT evals in a row (250 steps apart) that count as a trend
+CLIPPED_FRAC = _env_float("CLIPPED_FRAC", 0.5)             # share of GRPO answers cut off at MAX_COMPLETION_LEN that counts as too many
+SANDBOX_NAN_FRAC = _env_float("SANDBOX_NAN_FRAC", 0.1)     # share of GRPO steps with no scorable answer that counts as a failing sandbox
 
 def newest_state(project):
     """Return ``(stage, path)`` of the newest checkpoint's trainer_state.json, or ``(None, None)`` if there is none.
@@ -99,6 +109,40 @@ def check_loss_rising(history):
     before, last = mean(losses[-2 * WINDOW:-WINDOW]), mean(losses[-WINDOW:])
     if before > 0 and last > before * (1 + LOSS_RISE_PCT / 100):
         return f"mean loss rose {before:.3f} -> {last:.3f} over the last {WINDOW} logs"
+    return None
+
+
+def check_overfitting(history):
+    """overfitting (SFT): eval_loss is getting worse while training goes on.
+
+    SFT evaluates every 250 steps, so eval_loss can show overfitting
+
+    Fails when eval_loss rose at each of the last OVERFIT_EVALS evals, or when the gap between
+    eval_loss and the mean training loss logged since the previous eval widened at each of them
+    while eval_loss is above its best so far. train.py keeps the lowest-eval_loss checkpoint as
+    final_adapter either way, so this means further SFT steps are wasted time, not a worse model.
+    """
+    evals = [(s, v) for s, v in series(history, "eval_loss") if math.isfinite(v)]
+    if len(evals) < OVERFIT_EVALS + 1:
+        return None   # need OVERFIT_EVALS changes, so one eval more than that
+    recent = evals[-(OVERFIT_EVALS + 1):]
+    if all(later[1] > earlier[1] for earlier, later in zip(recent, recent[1:])):  # rose every time
+        return (f"eval_loss rose for {OVERFIT_EVALS} evals in a row: "  
+                f"{recent[0][1]:.4f} -> {recent[-1][1]:.4f}")
+
+    losses = [(s, v) for s, v in series(history, "loss") if math.isfinite(v)]  # eval rows have eval_loss, not loss
+    gaps, prev_step = [], 0
+    for step, eval_loss in evals:  # gap = eval_loss - mean training loss since the previous eval
+        window = [v for s, v in losses if prev_step < s <= step]
+        gaps.append(eval_loss - mean(window) if window else None)
+        prev_step = step
+    recent_gaps = gaps[-(OVERFIT_EVALS + 1):]
+    best = min(v for _, v in evals)
+    if (None not in recent_gaps
+            and all(later > earlier for earlier, later in zip(recent_gaps, recent_gaps[1:]))  # widened every time
+            and evals[-1][1] > best):  # and the latest eval isn't the best one
+        return (f"eval-train loss gap widened for {OVERFIT_EVALS} evals "  
+                f"({recent_gaps[0]:.4f} -> {recent_gaps[-1]:.4f}); eval_loss {evals[-1][1]:.4f}, best {best:.4f}")
     return None
 
 
@@ -156,12 +200,47 @@ def check_plateau(evals):
     return None
 
 
+def check_clipped(history):
+    """clipped (GRPO): the mean ``completions/clipped_ratio`` over the last window is above CLIPPED_FRAC.
+
+    ``clipped_ratio`` is the share of a step's answers that hit ``MAX_COMPLETION_LEN`` before
+    finishing. Their corrected code is cut off, so the reward punishes length, not the fix.
+    """
+    ratios = [v for _, v in series(history, "completions/clipped_ratio")[-WINDOW:] if math.isfinite(v)] # equiv to training steps
+    if len(ratios) < WINDOW:
+        return None
+    frac = mean(ratios)
+    if frac > CLIPPED_FRAC:
+        return f"{frac:.0%} of answers hit the completion length limit over the last {WINDOW} steps"
+    return None
+
+
+def check_sandbox(history):
+    """sandbox_failing (GRPO): over SANDBOX_NAN_FRAC of the last window's steps have a NaN ``reward``.
+
+    a dead sandbox means every reward is None and GRPO learns nothing
+
+    TRL averages rewards with nanmean, so a step's ``reward`` is NaN only when every answer's
+    sandbox run returned None (Docker down, or every container erroring). Answers that fail one
+    at a time are just left out of the average, so they don't show here; they appear in the log
+    as "[grpo][warn] reward sandbox returned None" lines, which watchdog.sh's log scan alerts on.
+    """
+    rewards = [v for _, v in series(history, "reward")[-WINDOW:]]
+    if len(rewards) < min(WINDOW, 5):
+        return None
+    frac = sum(not math.isfinite(v) for v in rewards) / len(rewards)
+    if frac > SANDBOX_NAN_FRAC:
+        return f"{frac:.0%} of the last {len(rewards)} steps had no scorable answer (reward NaN): check Docker"
+    return None
+
+
 def run_checks(stage, history):
     """Run every check for ``stage`` and return ``[(key, message)]`` for the ones that failed."""
     failed = []
     checks = [("nan_loss", lambda: check_nan(history))]
     if stage == "sft":
         checks.append(("loss_rising", lambda: check_loss_rising(history)))
+        checks.append(("overfitting", lambda: check_overfitting(history)))
     else:
         evals = series(history, "eval_reward")
         checks += [
@@ -169,6 +248,8 @@ def run_checks(stage, history):
             ("below_baseline", lambda: check_below_baseline(evals)),
             ("memorising", lambda: check_memorising(history, evals)),
             ("plateau", lambda: check_plateau(evals)),
+            ("clipped", lambda: check_clipped(history)),
+            ("sandbox_failing", lambda: check_sandbox(history)),
         ]
     for key, check in checks:
         message = check()
