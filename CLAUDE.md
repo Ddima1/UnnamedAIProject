@@ -22,7 +22,7 @@ Camilla, a local, offline code-debugging assistant. Qwen2.5-Coder-7B-Instruct is
 There is no test suite, linter, or CI. Python runs from `venv/`. `setup_env.sh` prefers Python 3.12 (the GPUServer venv); the laptop venv is Python 3.15 with CPU-only torch and no trl or llama-cpp-python, so training runs only on GPUServer and `chat.py` needs `setup_env.sh --with-llama` first. <!-- 🟢 was "(Python 3.12)", which only matches GPUServer -->
 
 ```bash
-bash scripts/setup_env.sh [--recreate] [--cpu] [--with-llama] [--with-vllm]   # build/verify venv; `source` it to also activate
+bash scripts/setup_env.sh [--recreate] [--cpu] [--with-llama]   # build/verify venv; `source` it to also activate
 bash scripts/run-training.sh          # builds the SFT parquet if missing or older than tensor-cs.py, then runs SFT (ml/training/train.py)
 python3 ml/training/train_grpo.py     # stage 2 GRPO; requires artifacts/final_adapter + Docker gcc:13 and python:3.12-slim images; AUTO_RESUME=1 resumes
 python3 ml/training/debug_samples.py  # self-test of the old single-problem reward (local gcc backend); expect 1.0 / -1.0 lines
@@ -30,7 +30,7 @@ cd ml/training/grpo_testsets/c/02_two_sum && gcc -std=c11 -w tests.c -o /tmp/t &
 cd ml/training/grpo_testsets/python/02_two_sum && python3 tests.py                      # same for Python; CANDIDATE=buggy.py for another file
 python3 ml/models/merge_adapter.py    # merge artifacts/grpo_adapter (else final_adapter) into fp16 base → artifacts/merged-camilla
 python3 ml/models/stream_merge.py ADAPTER OUT   # same merge, ~1 GB in RAM at a time (auto-export.sh uses it); --base, --part-mb
-bash scripts/run-camilia.sh           # interactive CLI chat against artifacts/camilla-q4.gguf (ml/models/chat.py)
+bash scripts/run-camilla.sh           # interactive CLI chat against artifacts/camilla-q4.gguf (ml/models/chat.py)
 bash scripts/watchdog.sh              # supervise training, auto-restart with AUTO_RESUME=1, ntfy alerts via NTFY_TOPIC
 
 # Web UI (Rust): needs Ollama running with a model named "camilla", built from ./Modelfile
@@ -44,7 +44,7 @@ cd desktop && cargo run               # starts serve-rs on a random 127.0.0.1 po
 
 `train.py` is GPU-only: the `DEBUG_MODE` CPU smoke test was removed. For a quick validation run, set `SUBSET` in `ml/training/train.py` to a row count (`None` = full dataset). It's a source constant, not a flag. <!-- 🟢 DEBUG_MODE no longer exists -->
 
-Every script in `scripts/` finds the repo root from its own location (`SCRIPT_DIR/..`), so they work on GPUServer and on this laptop (`~/Projects/PersonalProjects/UnnamedAIProject`) alike; `PROJECT=...` (watchdog.sh) and `PROJECT_ROOT=...` (setup_env.sh) still override it. The Python code finds the repo root from `__file__` and works anywhere. <!-- 🟢 watchdog/auto-export/backup-model/run-camilia/setup_env no longer hardcode $HOME/UnnamedAIProject -->
+Every script in `scripts/` finds the repo root from its own location (`SCRIPT_DIR/..`), so they work on GPUServer and on this laptop (`~/Projects/PersonalProjects/UnnamedAIProject`) alike; `PROJECT=...` (watchdog.sh) and `PROJECT_ROOT=...` (setup_env.sh) still override it. The Python code finds the repo root from `__file__` and works anywhere. <!-- 🟢 watchdog/auto-export/backup-model/run-camilla/setup_env no longer hardcode $HOME/UnnamedAIProject -->
 
 ## Architecture
 

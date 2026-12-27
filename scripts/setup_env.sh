@@ -14,7 +14,6 @@
 #   --recreate     delete and rebuild the venv from scratch
 #   --cpu          install the CPU-only torch wheel (no-GPU dev boxes only — train.py needs a GPU now) # 🟢 was "(for DEBUG_MODE smoke tests)"; DEBUG_MODE was removed from train.py
 #   --with-llama   also build llama-cpp-python (needed by chat.py inference)
-#   --with-vllm    also install vllm (optional, faster GRPO generation)
 #
 # OVERRIDES (env vars):
 #   PROJECT_ROOT=/path/to/UnnamedAIProject
@@ -39,13 +38,12 @@ DOCKER_IMAGES=(gcc:13 python:3.12-slim)   # reward sandboxes: C (SFT debug_rewar
 PY_CANDIDATES=(python3.12 python3.11 python3.10 python3)
 
 # ---------------------------------- flags ------------------------------------
-RECREATE=0; CPU_ONLY=0; WITH_LLAMA=0; WITH_VLLM=0
+RECREATE=0; CPU_ONLY=0; WITH_LLAMA=0
 for arg in "$@"; do
   case "$arg" in
     --recreate)   RECREATE=1 ;;
     --cpu)        CPU_ONLY=1 ;;
     --with-llama) WITH_LLAMA=1 ;;
-    --with-vllm)  WITH_VLLM=1 ;;
     *) echo "[warn] unknown flag ignored: $arg" ;;
   esac
 done
@@ -112,10 +110,6 @@ _say "Installing core dependencies: ${CORE[*]}"
 if [ "$WITH_LLAMA" -eq 1 ]; then
   _say "Building llama-cpp-python (chat.py inference)"
   "$PIP" install llama-cpp-python || _warn "llama-cpp-python build failed (needs a C compiler/toolchain)."
-fi
-if [ "$WITH_VLLM" -eq 1 ]; then
-  _say "Installing vllm (optional, faster GRPO generation)"
-  "$PIP" install vllm || _warn "vllm install failed (version-sensitive; skip if it conflicts)."
 fi
 
 # ------------------------- 7. verify the imports -----------------------------

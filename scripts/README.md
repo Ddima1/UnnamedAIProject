@@ -39,7 +39,7 @@ clone (`git diff` shows it as `old mode 100644` / `new mode 100755`).
 | `check_metrics.py` | GPUServer | Checks the newest checkpoint's metrics; called by the watchdog |
 | `auto-export.sh` | GPUServer | Turns each new checkpoint, and each stage's finished adapter, into a Q4 GGUF and copies it to the laptop |
 | `backup-model.sh` | GPUServer | Copies the checkpoints and finished adapters to `~/backups/UAIP/` |
-| `run-camilia.sh` | laptop | Interactive CLI chat with `artifacts/camilla-q4.gguf` |
+| `run-camilla.sh` | laptop | Interactive CLI chat with `artifacts/camilla-q4.gguf` |
 
 On GPUServer, run each long-running script in its own tmux session, e.g.
 `tmux new -s training './scripts/run-cycle.sh --fresh'`.
@@ -47,7 +47,7 @@ On GPUServer, run each long-running script in its own tmux session, e.g.
 ## setup_env.sh
 
 ```bash
-./scripts/setup_env.sh [--recreate] [--cpu] [--with-llama] [--with-vllm]
+./scripts/setup_env.sh [--recreate] [--cpu] [--with-llama]
 source scripts/setup_env.sh [flags]   # same, and also activates the venv in this shell
 ```
 
@@ -58,8 +58,7 @@ a child process); use `source` for that.
 |---|---|
 | `--recreate` | Delete `venv/` and build it from scratch |
 | `--cpu` | Install the CPU-only torch wheel (dev machines without a GPU; training needs a GPU) |
-| `--with-llama` | Also build `llama-cpp-python`, needed by `chat.py` / `run-camilia.sh` |
-| `--with-vllm` | Also install vllm. Nothing uses it yet: kept for the planned GPU upgrade |
+| `--with-llama` | Also build `llama-cpp-python`, needed by `chat.py` / `run-camilla.sh` |
 
 | Env var | Default | Effect |
 |---|---|---|
@@ -95,7 +94,8 @@ watchdog reads. Unknown flags are ignored with a warning.
 | `--resume` | Set `AUTO_RESUME=1`, so `train.py` resumes from the latest checkpoint without asking |
 
 Before training it rebuilds `data/debug_explain_pairs_combined.parquet` if the file is
-missing or older than `ml/data/tensor-cs.py`, and pulls the `gcc:13` and
+missing or older than `ml/data/tensor-cs.py` or `ml/training/debug_samples.py` (its
+`PROMPT_VARIANTS` supply the questions), and pulls the `gcc:13` and
 `python:3.12-slim` Docker images (if Docker is down, training still runs, but the
 `debug_reward` probe is skipped). Output is logged to `artifacts/logs/train_*.log`.
 
@@ -132,12 +132,39 @@ No flags; everything is set with environment variables:
 | `DISK_USED_ALERT` | `90` | Alert when the disk is at least this % full |
 | `EXPORT_STALE_HRS` | `30` | Alert if `auto-export.sh` hasn't delivered in this many hours |
 | `METRICS_CHECK` | `true` | Run `check_metrics.py` every poll (`false` turns it off) |
+| `GPU_TEMP_ALERT` | `83` | Alert when the GPU is at least this many °C |
+| `VRAM_USED_ALERT` | `98` | Alert when VRAM is at least this % used (PyTorch caches memory, so the 90s are normal) |
+| `RAM_USED_ALERT` | `92` | Alert when system RAM is at least this % used |
+| `SWAP_USED_ALERT` | `50` | Alert when swap is at least this % used |
+| `CKPT_STALE_HRS` | `6` | No-new-checkpoint limit until there are 2 checkpoints to measure the usual interval from (after that: 2× the largest recent gap) |
+| `CKPT_STALE_MIN_HRS` | `1` | Never call checkpoints stale sooner than this |
+| `ORPHAN_ALERT_POLLS` | `15` | Polls a training process may outlive `run-cycle.sh` before an alert |
+| `REWARD_CONTAINER_MAX_AGE` | `300` | Seconds after which a `camilla-reward-*` container counts as leaked (GRPO) |
+| `REWARD_CONTAINERS_ALERT` | `3` | Alert when at least this many leaked reward containers are running |
+| `DEP_FAIL_POLLS` | `3` | Failed polls in a row before a Docker or MLflow alert |
+| `MLFLOW_URL` | `http://100.83.36.127:5000` | MLflow server to check; empty = don't check |
+| `LAPTOP_HOST` | `100.124.140.17` | Laptop whose ssh port (auto-export's target) is checked; empty = don't check |
+| `LAPTOP_DOWN_HRS` | `12` | Alert when the laptop has been unreachable this long |
+| `DIGEST_HOUR` | `9` | Local hour (0–23) of the daily summary; empty = no digest |
+| `QUIET_HOURS` | (empty) | e.g. `23-7`: in these hours only urgent and high alerts are pushed (all are logged) |
+| `RATE_LIMIT_SECS` | `1800` | The same alert is pushed at most once per this many seconds (urgent ones always) |
 | `AUTO_RESTART` | `true` | Relaunch `run-cycle.sh` when the cycle dies |
 | `MAX_RESTARTS` | `3` | ...at most this many times... |
 | `RESTART_WINDOW` | `3600` | ...within this many seconds, then give up (crash-loop guard) |
 | `SESSION` | `training` | tmux session the cycle runs in |
 | `PROJECT` | the repo this script is in | Repo to supervise |
 | `VENV` | `$PROJECT/venv` | venv to use |
+
+What it alerts on, beyond restarts: GPU at 0% (hang), no new checkpoint, GPU temperature,
+throttling and VRAM, RAM, swap and kernel OOM kills, disk, stale laptop exports, Docker and
+leaked reward containers (GRPO), MLflow and the laptop being unreachable, new tracebacks,
+CUDA OOMs, label-check stops, `[grpo][warn]` lines and NaN losses in the newest logs, and
+`check_metrics.py`'s checks; plus a daily digest. Each push carries an ntfy priority: urgent
+(crash, OOM kill), high, default or low (status, recoveries, the digest).
+
+OOM-kill detection reads the kernel log, which on Ubuntu needs your user in the `adm` or
+`systemd-journal` group (`sudo usermod -aG adm $USER`, then log in again). Without it that
+check is skipped silently.
 
 Control files in `artifacts/`:
 
@@ -189,10 +216,10 @@ The laptop's user, IP and target folder are set at the top of the script.
 No flags. `rsync`s whichever of `artifacts/checkpoints`, `grpo_checkpoints`, `final_adapter` and
 `grpo_adapter` exist to `~/backups/UAIP/<name>/`. Exits 1 if none exist.
 
-## run-camilia.sh
+## run-camilla.sh
 
 ```bash
-./scripts/run-camilia.sh
+./scripts/run-camilla.sh
 ```
 
 No flags. Activates the venv and starts `ml/models/chat.py` on

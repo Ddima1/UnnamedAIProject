@@ -36,11 +36,13 @@ else
   echo "[warn] docker unavailable — training runs, but debug_reward won't be logged"
 fi
 
-# Build the SFT dataset if it's missing, or rebuild it if tensor-cs.py has changed since it was built:
-# the parquet is tracked in git, so a plain "is it missing" check would keep training on a stale copy
-# after a fix to tensor-cs.py. (-nt is also true when the parquet doesn't exist.)
-if [[ "$PROJECT/ml/data/tensor-cs.py" -nt "$DATA_DIR/debug_explain_pairs_combined.parquet" ]]; then
-  echo "[data] debug_explain_pairs_combined.parquet is missing or older than tensor-cs.py: rebuilding"
+# Build the SFT dataset if it's missing, or rebuild it if either script that shapes it has changed
+# since it was built: tensor-cs.py, or debug_samples.py, whose PROMPT_VARIANTS supply each row's
+# question. A copy left over from an older build would otherwise keep being trained on after a
+# fix to either. (-nt is also true when the parquet doesn't exist.)
+PARQUET="$DATA_DIR/debug_explain_pairs_combined.parquet"
+if [[ "$PROJECT/ml/data/tensor-cs.py" -nt "$PARQUET" || "$PROJECT/ml/training/debug_samples.py" -nt "$PARQUET" ]]; then
+  echo "[data] debug_explain_pairs_combined.parquet is missing or older than tensor-cs.py / debug_samples.py: rebuilding"
   python3 "$PROJECT/ml/data/tensor-cs.py"
 fi
 # engineering_math_combined.parquet is no longer built here: train.py doesn't use it (run ml/data/tensor-engineering.py by hand for the Math/Eng adapter)  # 🟢 was built on every fresh machine
