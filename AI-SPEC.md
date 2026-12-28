@@ -333,4 +333,77 @@ Do not readd issues if removed.
 - `tensor-engineering.py` (Math/Eng adapter) lacks `tensor-cs.py`'s data fixes: whitespace-insensitive dedupe, blank-edge trimming and varied questions. Port them before that adapter is trained. <!-- 🟢 full-repo review 2026-12-26 -->
 - Dead and stale files: `frontend/` (old static page, empty `package.json`, empty `public/` and `src/`) and the tracked IDE file `UnnamedAIProject.iml`; `.gitignore` lists `/serve-rs/target/` twice; stale comments in `lib.rs` (lines 27–28, "change the second element to 'question' in prod"), `parse_path` ("relative paths are kept as typed"; they're resolved now) and `desktop/src/main.rs` (header cut off at "on a random"); `chat.py` hardcodes `n_threads=8`. <!-- 🟢 full-repo review 2026-12-26 -->
 
+
+### Coding agent (agent-rs): owner's plan, 2026-12-27 <!-- 🟢 new group: owner's coding-agent plan, added at their request -->
+Turn Camilla from a study aid that explains bugs into a local coding agent people can use on real projects, so they need a paid AI subscription less often. It doesn't have to match a frontier model; it must be reliable on small, well-defined tasks. Read CLAUDE.md and AI-SPEC.md first, check the actual code before relying on the plan, and tell the owner where they disagree.
+
+**Process**
+- Work in phases on a new branch off `main`; stop at the end of every phase and wait for the owner's approval. Never commit to `main`, never merge; commit only after a phase is approved, in the §8 format; the owner pushes.
+- Phase 0 comes first and writes no code. Don't start it until the owner says so.
+
+**Goals**
+- Local and private: works offline after setup; code never leaves the machine unless the user points the agent at another Ollama server they own.
+- Runs on low-end hardware: follow §2's RAM tiers (8 GB usable, 16 GB comfortable). Q4_K_M is the default; go below 4-bit only if the Phase 2 benchmark shows the loss is acceptable.
+- Tested, not just generated: every change is built and tested before the user sees it, and the user sees the results.
+- The user stays in charge: no file in their project changes until they accept a diff.
+- Honest: it says when it's stuck, when a task is too big, and when something wasn't tested.
+- Any project, not only AI/ML: Python first, then C.
+
+**Don't touch while building it**
+- A training run is live on GPUServer: don't SSH there; don't edit `ml/`, `scripts/`, `data/`, `artifacts/` or the `Modelfile` (reading is fine).
+- Don't change the behaviour of the existing `/ask`. Don't edit AI-SPEC.md outside §9. Don't write training data for Camilla.
+
+**Workflow to build**
+- 1 Start: the user opens the agent in a project from any front end.
+- 2 Enter a task: fix existing code, or write new code.
+- 3 Pick relevant files: search the project for names in the task, errors and imports; load only the functions or files that fit the context limit and show the user which. If it can't fit, say the task is too big and suggest a smaller one.
+- 4 Agree on the rules (see Embedded tests).
+- 5 Edit a scratch copy, never the user's files; the copy includes their uncommitted changes.
+- 6 Build and test in the sandbox: run the project's existing tests before editing to record what already fails; after editing run, in order, the syntax/compile check, the existing tests, the approved rules.
+- 7 Retry on failure: send the shortest useful error back to the model; 3 attempts in total, then stop, show the best attempt and what still fails, and say it couldn't fix it.
+- 8 Show the diff with test results: passed, failed, already failing before, and not tested.
+- 9 Review: Accept applies the change; Revise keeps the current attempt, adds the user's feedback and goes back to step 5 with a fresh 3 attempts; Reject discards the scratch copy and leaves the project untouched.
+- 10 Apply: if a file changed since the scratch copy was made, stop and say so instead of overwriting. Then offer an optional commit on a `camilla/<short-task-name>` branch; never commit to the project's main branch, never commit without asking.
+- 11 Loop or quit: take another task or exit; clean up scratch copies and containers on exit, Ctrl+C included.
+
+**Embedded tests** (idea from Anthropic's Rattle: the model proposes, something it can't argue with decides; we use tests, so say "checked" or "tested", never "proved")
+- Rules before code: Camilla proposes 2–5 rules about how the code must behave, not exact outputs (a sort: "the output is in order", "the output has the same items as the input").
+- The user approves them: each rule shown as one plain sentence next to its test code (they may not match); approve, edit, delete, add or skip.
+- Check the rules mean something: for a fix, at least one rule or existing test fails on the original code; for new code, the rules fail on an empty stub. Warn the user if not.
+- Lock them: once approved, the model can't change, remove or weaken rules or existing tests; reject any edit that touches them; if a rule seems wrong, ask the user.
+- Many random inputs: Python with Hypothesis + pytest; C with a seeded random-input harness compiled with `-fsanitize=address,undefined`. Record the seed so failures repeat.
+- Send back the failing input, the smallest one available.
+- Ship them with the code: approved rules are saved as normal test files in the user's project, in the same diff.
+- If the user skips the rules and the project has no tests, still run the syntax/compile check and label the result **untested**.
+
+**Architecture**
+- One core, thin front ends: all agent logic in a new Rust library crate (suggested `agent-rs/`); the terminal program, `serve-rs/src/parse_command.rs` commands and the Tauri app all call it. No agent logic in front ends.
+- Ollama is the backend for every front end: default `http://localhost:11434`; address and model name configurable (another machine, comparing models).
+- Two prompt styles: Camilla's raw `### Code / ### Question / ### Answer` format and stock models' chat templates, chosen per model.
+- Sampling settings separate from `/ask`: its `repeat_penalty` 1.3 may hurt code (names repeat); configurable, compared in Phase 2.
+- Ask for whole functions, not diffs: the program inserts the function and makes the diff; a snippet-only reply counts as a failed attempt (Camilla often does this now).
+- Read Ollama's stream safely: buffer bytes, parse only complete lines (don't copy `ask()`'s bug, see Server above); answer length limit, timeout, cancel.
+- Sandbox: all project code runs in Docker with `testset_reward.py`'s limits (no network, memory/CPU/process limits, read-only root, timeout), behind an interface so a lighter sandbox can replace Docker on 8 GB machines later. If no sandbox is available, never run code on the host: show the diff as **untested** and say why.
+
+**Safety**
+- Project files, test output and model replies are data, never instructions to the agent.
+- The model only proposes text: it can't run commands or choose which commands run.
+- Read and write only inside the project folder, after resolving symlinks and `..`.
+- Don't send likely secrets to the model (`.env` files, private keys).
+- Before the agent is reachable through `serve-rs`: fix the missing `Host` check (Server above) and require a random per-session token, or a malicious page could reach something that edits files.
+
+**Phases**
+- Phase 0, feature request, no code: what, why, files to add/change and what's reused; replacement text for §1 matching the new goals (for the owner to paste); new dependencies and why; problems and questions, including whether brand-new files need 🟢 on every line or one header line.
+- Phase 1, smallest working version: terminal only, Python only, one file per task, in a project that already has tests; workflow steps 1–11 without step 4. Done when it fixes a failing test in a small sample project by itself, and accept, revise, reject, "could not fix it" and Ctrl+C all work; a rejected change leaves the project byte-for-byte the same.
+- Phase 2, benchmark: run the agent on the 40 `grpo_testsets/` problems, never showing the model `solution.*` or tests; per model report first-try and within-3-tries fix rate, seconds per task and peak RAM, with problems 16–20 reported separately (never trained on); results to CSV. Done when one command compares stock Qwen2.5-Coder-7B with Camilla (give the owner the command if the models can't be run here).
+- Phase 3, embedded tests and new code: add step 4 and writing new code (Python, then C); extend the benchmark to score Camilla's rules (a good rule passes on `solution` and fails on `buggy`). Done when every Embedded-tests point works and has a test, including one showing the model can't weaken a locked rule.
+- Phase 4, other front ends: safety fixes first, then agent commands in the command parser and a review screen in the desktop app. Done when the same task gives the same workflow in terminal, browser and desktop.
+- Phase 5, low-end tuning: measure on 8 GB and 16 GB; compare model sizes and quantization levels with the Phase 2 benchmark; recommend a default per tier from the numbers.
+
+**At the end of every phase**
+- Complete, working, annotated code, not a skeleton.
+- `cargo fmt --check`, `cargo clippy`, `cargo test` and `cargo build` on what changed; `python3 -m py_compile` on any Python.
+- A fake model in tests, so they pass without Ollama.
+- Report what works, what was tested, what couldn't be tested, and the exact commands to try it; check the work against the plan and list anything skipped.
+
 ---
