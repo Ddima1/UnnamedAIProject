@@ -14,6 +14,9 @@
       <sourceFolder url="file://$MODULE_DIR$/venv/lib64/python3.15/site-packages" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/desktop/icons" type="java-resource" />
       <sourceFolder url="file://$MODULE_DIR$/desktop/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/agent-rs/sandbox" type="java-resource" />
+      <sourceFolder url="file://$MODULE_DIR$/agent-rs/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/agent-rs/tests" isTestSource="true" />
       <excludeFolder url="file://$MODULE_DIR$/.venv" />
       <excludeFolder url="file://$MODULE_DIR$/oldModels" />
       <excludeFolder url="file://$MODULE_DIR$/backend/checkpoints" />

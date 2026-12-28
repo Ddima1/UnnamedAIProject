@@ -1,0 +1,4 @@
+# 🟢 new file: keep agent-rs's build output out of git (the crate isn't in a workspace, so it has its own target/)
+/target/
+# 🟢 the root .gitignore ignores every bin/ folder; re-include this one, which holds the program's source
+!/src/bin/

@@ -1,0 +1,4 @@
+# Built once, while online, by `camilla-agent --setup-sandbox` (docker build -t camilla-agent-python:1 -).
+# Containers from it run with no network, so everything the checks need must be in the image.
+FROM python:3.12-slim
+RUN pip install --no-cache-dir pytest hypothesis
