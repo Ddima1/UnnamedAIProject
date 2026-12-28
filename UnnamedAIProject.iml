@@ -17,6 +17,7 @@
       <sourceFolder url="file://$MODULE_DIR$/agent-rs/sandbox" type="java-resource" />
       <sourceFolder url="file://$MODULE_DIR$/agent-rs/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/agent-rs/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/artifacts" type="java-resource" />
       <excludeFolder url="file://$MODULE_DIR$/.venv" />
       <excludeFolder url="file://$MODULE_DIR$/oldModels" />
       <excludeFolder url="file://$MODULE_DIR$/backend/checkpoints" />
