@@ -268,6 +268,8 @@ def _run_docker(harness: str, image: str, timeout: float):
     with tempfile.TemporaryDirectory() as d:
         with open(os.path.join(d, "sol.c"), "w") as f:
             f.write(harness)
+        os.chmod(d, 0o755)                # TemporaryDirectory is 0700: let the sandbox user (nobody) in
+        os.chmod(os.path.join(d, "sol.c"), 0o644)
         inner = (
             "cp /src/sol.c /tmp/sol.c && "
             "gcc -O0 -std=c11 -w /tmp/sol.c -o /tmp/sol 2>/dev/null && "
@@ -275,13 +277,16 @@ def _run_docker(harness: str, image: str, timeout: float):
         )
         cmd = [
             "docker", "run", "--rm",
+            "--user", "65534:65534",      # run as nobody, not root
+            "--cap-drop", "ALL",          # no Linux capabilities
+            "--security-opt", "no-new-privileges",   # setuid binaries can't raise privileges
             "--network", "none",          # no network
             "--memory", "512m",           # memory cap -> OOM-kills the container, not the host
             "--memory-swap", "512m",      # no swap escape hatch
             "--cpus", "1",                # CPU cap
             "--pids-limit", "128",        # stops fork bombs
             "--read-only",                # immutable root fs
-            "--tmpfs", "/tmp:exec,size=64m",   # only writable spot; exec so the binary can run
+            "--tmpfs", "/tmp:exec,size=64m,mode=1777",   # only writable spot; exec so the binary can run; mode so nobody can write
             "-v", f"{d}:/src:ro",         # source mounted read-only
             image, "bash", "-c", inner,
         ]

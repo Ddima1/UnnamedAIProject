@@ -1,5 +1,6 @@
 """GRPO reward for the grpo_testsets/ problems: run a model's fix against that problem's hidden tests."""  # 🟢 new file: test-set reward used by train_grpo.py
 
+import os
 import re
 import secrets
 import shutil
@@ -14,6 +15,17 @@ TESTSETS_DIR = Path(__file__).resolve().parent / "grpo_testsets"
 C_IMAGE = "gcc:13"  # same image as debug_samples.DOCKER_IMAGE
 PY_IMAGE = "python:3.12-slim"  # Python sandbox image
 IMAGES = (C_IMAGE, PY_IMAGE)
+# Model-written code runs as nobody, with no capabilities and no way to gain privileges (setuid),
+# on top of the resource limits; shared with debug_samples._run_docker.
+SANDBOX_USER = ["--user", "65534:65534", "--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
+
+
+def make_readable(root):
+    """Let the sandbox user (nobody) read a host work dir: TemporaryDirectory creates it 0700."""
+    for dirpath, dirnames, filenames in os.walk(root):
+        os.chmod(dirpath, 0o755)
+        for name in filenames:
+            os.chmod(os.path.join(dirpath, name), 0o644)
 
 # per language: buggy file (the prompt), solution file (entry names), harness, candidate file name, code-fence tags
 LANGS = {
@@ -89,6 +101,7 @@ def run_tests(code, language, problem, timeout=60.0): # Co-Authored by Claude-Co
         shutil.copy(TESTSETS_DIR / language / spec["harness"], work / spec["harness"])
         shutil.copytree(TESTSETS_DIR / language / problem, work / problem)
         (work / problem / spec["candidate"]).write_text(code, encoding="utf-8")
+        make_readable(d)
         if language == "c":
             inner = (f"cp -r /src /tmp/w && cd /tmp/w/{problem} && "  
                      f"gcc -std=c11 -w -DCANDIDATE='\"{spec['candidate']}\"' tests.c -o /tmp/t 2>/dev/null && "
@@ -99,9 +112,10 @@ def run_tests(code, language, problem, timeout=60.0): # Co-Authored by Claude-Co
                      f"CANDIDATE={spec['candidate']} PYTHONDONTWRITEBYTECODE=1 python3 tests.py {tag}")
             image = PY_IMAGE
         cmd = ["docker", "run", "--rm", "--name", name,  # same limits as debug_samples._run_docker
+               *SANDBOX_USER,
                "--network", "none", "--memory", "512m", "--memory-swap", "512m",
                "--cpus", "1", "--pids-limit", "128", "--read-only",
-               "--tmpfs", "/tmp:exec,size=64m", "-v", f"{work}:/src:ro",
+               "--tmpfs", "/tmp:exec,size=64m,mode=1777", "-v", f"{work}:/src:ro",
                image, "bash", "-c", inner]
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
