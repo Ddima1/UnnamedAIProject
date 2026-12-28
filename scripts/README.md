@@ -40,6 +40,7 @@ clone (`git diff` shows it as `old mode 100644` / `new mode 100755`).
 | `auto-export.sh` | GPUServer | Turns each new checkpoint, and each stage's finished adapter, into a Q4 GGUF and copies it to the laptop |
 | `backup-model.sh` | GPUServer | Copies the checkpoints and finished adapters to `~/backups/UAIP/` |
 | `run-camilla.sh` | laptop | Interactive CLI chat with `artifacts/camilla-q4.gguf` |
+| `check-all.sh` | both | Checks every script and Python file parses, runs `cargo test`, and checks the 40 GRPO test sets |
 
 On GPUServer, run each long-running script in its own tmux session, e.g.
 `tmux new -s training './scripts/run-cycle.sh --fresh'`.
@@ -227,3 +228,27 @@ No flags. `rsync`s whichever of `artifacts/checkpoints`, `grpo_checkpoints`, `fi
 
 No flags. Activates the venv and starts `ml/models/chat.py` on
 `artifacts/camilla-q4.gguf`. Needs `setup_env.sh --with-llama` first.
+
+## check-all.sh
+
+```bash
+./scripts/check-all.sh [--desktop] [--no-cargo] [--no-testsets]
+```
+
+Runs every check in one go and exits 1 if any failed (each step prints `OK`, `FAIL` or `SKIP`):
+
+1. `bash -n` on every tracked `*.sh` file.
+2. Every tracked `*.py` file compiles (syntax only; no `__pycache__` written). The test sets'
+   `buggy.py` files are left out, because some have planted syntax errors on purpose.
+3. `cargo test` in `serve-rs/`.
+4. Each of the 40 GRPO test sets: the solution passes every test and the buggy file fails at
+   least one (a buggy file that passes would let GRPO reward an unchanged answer). Runs on the
+   host with `gcc` and `python3`; about a minute.
+
+| Flag | Effect |
+|---|---|
+| `--desktop` | Also `cargo check` the Tauri app in `desktop/` (needs its system libraries) |
+| `--no-cargo` | Skip the Rust step (e.g. on GPUServer, which has no cargo) |
+| `--no-testsets` | Skip the test sets, the slowest step |
+
+A step whose tool is missing (`cargo`, `gcc`, `python3`) is reported as `SKIP`, not `FAIL`.
