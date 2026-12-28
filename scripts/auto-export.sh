@@ -19,6 +19,15 @@ LAPTOP_DIR="/home/monicadimaio/Projects/PersonalProjects/UnnamedAIProject/artifa
 POLL=300       # look for new checkpoints every 5 min
 RETRY=1800     # retry the send every 30 min while the laptop is unreachable
 
+# Score each delivered GGUF on the 40 GRPO test sets with scripts/eval_gguf.py (results in
+# artifacts/logs/gguf_eval.csv). Off by default: it runs the 7B on the CPU at low priority, which
+# takes ~5 GB of RAM (GPUServer has 15 GB, shared with training) and can take an hour or more,
+# during which no new checkpoint is exported. Turn it on with EVAL_GGUF=1 when RAM allows, or run
+# eval_gguf.py on the laptop instead.
+EVAL_GGUF="${EVAL_GGUF:-0}"
+EVAL_SPLIT="${EVAL_SPLIT:-all}"        # all | train | heldout (the 10 never-trained problems, ~4x faster)
+EVAL_THREADS="${EVAL_THREADS:-4}"      # CPU threads for it, leaving the rest to training
+
 mkdir -p "$WORK"
 source "$PROJECT/venv/bin/activate"
 
@@ -105,6 +114,12 @@ while true; do
             if export_gguf "$model"; then
                 send_to_laptop
                 echo "$latest" > "$STATE"   # recorded only AFTER a successful send (also bumps the file mtime the watchdog checks)
+                if [ "$EVAL_GGUF" = 1 ]; then   # after the send, so the laptop isn't kept waiting
+                    echo "[eval] scoring the exported GGUF on the test sets (EVAL_GGUF=1)"
+                    nice -n 19 python3 "$SCRIPT_DIR/eval_gguf.py" --gguf "$WORK/camilla-q4.gguf" \
+                        --label "$model" --split "$EVAL_SPLIT" --threads "$EVAL_THREADS" \
+                        || echo "[eval] evaluation failed (the export itself succeeded)"
+                fi
             else
                 echo "[watch] export failed; will retry on next poll"
             fi

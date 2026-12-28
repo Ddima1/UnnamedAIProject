@@ -41,6 +41,7 @@ clone (`git diff` shows it as `old mode 100644` / `new mode 100755`).
 | `backup-model.sh` | GPUServer | Copies the checkpoints and finished adapters to `~/backups/UAIP/` |
 | `run-camilla.sh` | laptop | Interactive CLI chat with `artifacts/camilla-q4.gguf` |
 | `heartbeat-check.sh` | MonicaServer (cron) | Alerts when the watchdog's heartbeat stops, i.e. the watchdog or GPUServer died |
+| `eval_gguf.py` | both | Scores a GGUF (or an Ollama model) on the 40 GRPO test sets; optional step of `auto-export.sh` |
 | `check-all.sh` | both | Checks every script and Python file parses, runs `cargo test`, and checks the 40 GRPO test sets |
 
 On GPUServer, run each long-running script in its own tmux session, e.g.
@@ -215,6 +216,12 @@ GGUF with llama.cpp (expects a build in `scripts/llama.cpp`), and copies it to t
 laptop over scp (key-based SSH; retries every 30 minutes while the laptop is offline).
 The laptop's user, IP and target folder are set at the top of the script.
 
+| Env var | Default | Effect |
+|---|---|---|
+| `EVAL_GGUF` | `0` | `1` = after each delivery, score the GGUF with `eval_gguf.py` (CPU, low priority, ~5 GB RAM, can take an hour; no export happens meanwhile) |
+| `EVAL_SPLIT` | `all` | `all`, `train`, or `heldout` (the 10 never-trained problems, about 4x faster) |
+| `EVAL_THREADS` | `4` | CPU threads for the evaluation |
+
 ## backup-model.sh
 
 ```bash
@@ -288,3 +295,36 @@ needs key-based ssh to it). `./heartbeat-check.sh --status` prints the last hear
 | `NTFY_TOPIC` | (empty) | ntfy.sh topic (the watchdog's); empty = print only |
 | `HEARTBEAT_FILE` | `~/.uaip_watchdog_heartbeat` | The file the watchdog writes |
 | `STALE_MIN` | `10` | Minutes without an update before it alerts (5 missed polls) |
+
+## eval_gguf.py
+
+```bash
+python3 scripts/eval_gguf.py [--gguf PATH] [--split all|train|heldout] [--label TEXT] [--threads N]
+python3 scripts/eval_gguf.py --ollama camilla        # through Ollama instead of llama-server
+```
+
+Scores the model users actually run, the Q4_K_M GGUF (training only ever measures the fp16
+adapter), on the 40 problems in `ml/training/grpo_testsets/`. It uses the prompt from GRPO's
+held-out eval and the `Modelfile`'s settings (temperature 0, repeat_penalty 1.3, stop `### `), and
+scores each answer with the GRPO reward's sandboxed tests. The model never sees the solutions
+or the tests. It prints one line per problem, a summary for the training and held-out
+problems, and appends the results to `artifacts/logs/gguf_eval.csv` (one row per run) and
+`gguf_eval_details.csv` (one row per problem). Needs Docker with the `gcc:13` and
+`python:3.12-slim` images.
+
+By default it starts `scripts/llama.cpp/build/bin/llama-server` on the GGUF, on the CPU (the
+training GPU is left alone), and stops it afterwards.
+
+| Flag | Default | Effect |
+|---|---|---|
+| `--gguf` | `artifacts/camilla-q4.gguf` | GGUF to evaluate |
+| `--server-url` | | Use a llama-server that's already running |
+| `--ollama MODEL` | | Use an Ollama model (e.g. `camilla` from `ollama create camilla -f Modelfile`) |
+| `--ollama-url` | `$OLLAMA_HOST` or `http://localhost:11434` | Ollama address |
+| `--split` | `all` | `train` (30), `heldout` (10) or `all` |
+| `--limit N` | | Only the first N problems (quick check) |
+| `--label` | | Free text for the CSV, e.g. the checkpoint it came from |
+| `--threads` / `--gpu-layers` | llama-server's / `0` | CPU threads; layers offloaded to the GPU |
+| `--n-predict` / `--repeat-penalty` / `--ctx` | `512` / `1.3` / `4096` | Answer limit and sampling settings |
+
+Exit status: 0 done, 1 the model backend failed, 2 nothing could be scored (no Docker).
