@@ -1,0 +1,28 @@
+[package]
+name = "camilla-agent"
+version = "0.1.0"
+edition = "2021"
+description = "Local coding agent: edits a scratch copy, tests it in a sandbox, shows a diff to accept or reject"
+
+[lib]
+name = "camilla_agent"
+path = "src/lib.rs"
+
+[[bin]]
+name = "camilla-agent"
+path = "src/bin/camilla-agent.rs"
+
+[dependencies]
+# Already used by serve-rs (same major versions): async runtime, Ollama HTTP client, JSON.
+tokio = { version = "1.42.0", features = ["rt-multi-thread", "macros", "process", "signal", "sync", "time", "io-util"] }
+reqwest = { version = "0.12.9", features = ["json", "stream"] }
+serde = { version = "1.0.215", features = ["derive"] }
+serde_json = "1.0.133"
+futures-util = "0.3.34"
+# New for the agent (see the Phase 0 feature request):
+similar = "3.3.0"              # unified diffs for the review step
+tempfile = "3.27.0"            # scratch copies that delete themselves
+ignore = "0.4.35"              # walk a project honouring .gitignore
+tree-sitter = "0.27.3"         # exact Python function boundaries
+tree-sitter-python = "0.25.0"
+toml = "1.2.3"                 # the project's optional .camilla.toml
