@@ -23,6 +23,9 @@
 #   * Auto-restart: if the CYCLE died (crash / OOM / power), relaunch run-cycle.sh,   # 🟢 real filename is hyphenated
 #                   which resumes where it left off (SFT then GRPO), with a crash-loop cap.
 #   * Digest     : one summary a day (stage, step, ETA, metrics, disk, RAM, GPU, restarts).
+#   * Heartbeat  : each poll writes a status line to another machine (HEARTBEAT_SSH) and/or pings a
+#                  URL (HEARTBEAT_URL), so scripts/heartbeat-check.sh there can alert when the
+#                  watchdog or GPUServer itself dies, which nothing on GPUServer can report.
 #   * Alerts     : every event is logged and (optionally) pushed to your phone via ntfy.sh, with
 #                  an ntfy priority per alert, optional quiet hours and a per-alert rate limit.
 #
@@ -47,6 +50,10 @@
 #
 # OOM-KILL DETECTION reads the kernel log (journalctl -k, else dmesg). On Ubuntu that needs the
 # user in the adm or systemd-journal group; without it the check is skipped silently.
+#
+# HEARTBEAT: set HEARTBEAT_SSH=user@host (e.g. Monica@100.83.36.127, MonicaServer) with key-based
+# ssh from GPUServer, and run scripts/heartbeat-check.sh from cron on that host (see its header).
+# An intentional exit writes "EXIT <reason>" first, so it isn't reported as the watchdog dying.
 #
 # USAGE:
 #   chmod +x scripts/watchdog.sh
@@ -99,6 +106,9 @@ RESTART_WINDOW="${RESTART_WINDOW:-3600}"  # ...within this many seconds (crash-l
 NTFY_TOPIC="${NTFY_TOPIC:-}"           # set to a secret ntfy.sh topic for phone pushes; empty = log only
 QUIET_HOURS="${QUIET_HOURS:-}"         # e.g. 23-7: in these local hours only urgent/high alerts are pushed (all are logged)
 RATE_LIMIT_SECS="${RATE_LIMIT_SECS:-1800}"  # the same alert is pushed at most once per this many seconds (urgent ones always)
+HEARTBEAT_SSH="${HEARTBEAT_SSH:-}"     # user@host that heartbeat-check.sh runs on; empty = no ssh heartbeat
+HEARTBEAT_FILE="${HEARTBEAT_FILE:-.uaip_watchdog_heartbeat}"  # file on that host (relative to its home) the status line goes to
+HEARTBEAT_URL="${HEARTBEAT_URL:-}"     # also/instead: a URL fetched every poll (healthchecks.io-style dead-man's switch); empty = off
 
 mkdir -p "$LOG_DIR"     # 🟢 was $PROJECT/logs
 
@@ -145,6 +155,29 @@ notify() {
     esac
     curl -fsS -m 10 -H "Title: UAIP training" -H "Priority: $prio" -H "Tags: $tag" -d "$msg" \
         "https://ntfy.sh/${NTFY_TOPIC}" >/dev/null 2>&1 || true
+}
+
+# heartbeat STATUS: write "<date> <STATUS>" to HEARTBEAT_FILE on HEARTBEAT_SSH and/or fetch
+# HEARTBEAT_URL. heartbeat-check.sh alerts when the file stops changing, unless STATUS starts with
+# EXIT. A failing heartbeat is logged once (not pushed: the checker on the other end reports it).
+hb_failing=0
+heartbeat() {
+    local ok=1
+    if [ -n "$HEARTBEAT_SSH" ]; then
+        printf '%s %s\n' "$(date '+%F %T')" "$*" \
+            | timeout 20 ssh -o BatchMode=yes -o ConnectTimeout=10 "$HEARTBEAT_SSH" \
+                  "cat > $(printf '%q' "$HEARTBEAT_FILE")" >/dev/null 2>&1 || ok=0
+    fi
+    if [ -n "$HEARTBEAT_URL" ]; then
+        curl -fsS -m 10 --retry 2 "$HEARTBEAT_URL" >/dev/null 2>&1 || ok=0
+    fi
+    if [ "$ok" -eq 0 ] && [ "$hb_failing" -eq 0 ]; then
+        echo "[$(date '+%F %T')] heartbeat failing (ssh $HEARTBEAT_SSH / url) — the remote check will report the watchdog as down" >> "$LOG"
+        hb_failing=1
+    elif [ "$ok" -eq 1 ] && [ "$hb_failing" -eq 1 ]; then
+        echo "[$(date '+%F %T')] heartbeat working again" >> "$LOG"
+        hb_failing=0
+    fi
 }
 
 # PID of the orchestrator, empty if none.
@@ -414,18 +447,26 @@ while read -r f; do             # existing logs: scan only what's written from n
     [ -n "$f" ] && LOG_OFFSET[$f]=$(stat -c %s "$f" 2>/dev/null || echo 0)
 done < <(newest_logs)
 
+# Killed by a signal: say so in the heartbeat, so the remote check reports how it stopped instead
+# of "no heartbeat". INT = Ctrl+C, HUP = its tmux session closed, TERM = kill or a system shutdown.
+for sig in INT HUP TERM; do
+    trap "heartbeat 'EXIT signal $sig'; exit 130" "$sig"
+done
+
 notify low start "watchdog started (poll ${POLL}s, auto-restart=${AUTO_RESTART}, max ${MAX_RESTARTS}/$((RESTART_WINDOW/60))min)"
 
 while true; do
     # Operator pause switch.
     if [ -f "$PAUSE_FILE" ]; then
         echo "[$(date '+%F %T')] paused ($PAUSE_FILE present)" >> "$LOG"
+        heartbeat "paused"
         sleep "$POLL"; continue
     fi
 
     cpid="$(cycle_pid)"                               # 🟢 is the cycle orchestrator alive?
     tpid="$(train_pid)"
     cstatus="$(cat "$CYCLE_STATUS" 2>/dev/null || echo unknown)"
+    heartbeat "alive cycle=$cstatus stage=$(train_stage "$tpid" | grep . || echo none)"
 
     # --- every poll, cycle up or down: OOM kills, new log errors, the daily digest ---
     ooms="$(oom_lines)"; noom=$(printf '%s' "$ooms" | grep -c . )
@@ -682,20 +723,24 @@ while true; do
         orphan_polls=0; orphan_alerted=0
         if [ -f "$STOP_FILE" ]; then                  # 🟢 intentional stop
             notify low stopped "⏸ cycle stopped on purpose (.cycle_stop present) — not restarting, watchdog exiting"
+            heartbeat "EXIT cycle stopped on purpose"
             exit 0
         fi
         case "$cstatus" in
             complete)
                 notify default complete "✅ full cycle complete (status=complete) — watchdog exiting"
+                heartbeat "EXIT cycle complete"
                 exit 0 ;;
             *)  # failed, or "running" but the orchestrator vanished (OOM-kill / power / hard kill)
                 if [ "$AUTO_RESTART" != "true" ]; then
                     notify urgent down "❌ cycle is DOWN (status=$cstatus) and AUTO_RESTART is off — not restarting"
+                    heartbeat "EXIT cycle down, AUTO_RESTART off"
                     exit 1
                 fi
                 recent="$(restart_count_recent)"
                 if [ "${recent:-0}" -ge "$MAX_RESTARTS" ]; then
                     notify urgent crashloop "❌ cycle DOWN (status=$cstatus); ${recent} restarts in <$((RESTART_WINDOW/60))min — giving up (crash loop). Fix it and clear $RESTART_LOG."
+                    heartbeat "EXIT crash loop, gave up"
                     exit 1
                 fi
                 notify high "restart:$(date +%s)" "❌ cycle DOWN (status=$cstatus) — auto-restarting run-cycle.sh (restart #$((recent+1)))"

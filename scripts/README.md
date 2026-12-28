@@ -40,6 +40,7 @@ clone (`git diff` shows it as `old mode 100644` / `new mode 100755`).
 | `auto-export.sh` | GPUServer | Turns each new checkpoint, and each stage's finished adapter, into a Q4 GGUF and copies it to the laptop |
 | `backup-model.sh` | GPUServer | Copies the checkpoints and finished adapters to `~/backups/UAIP/` |
 | `run-camilla.sh` | laptop | Interactive CLI chat with `artifacts/camilla-q4.gguf` |
+| `heartbeat-check.sh` | MonicaServer (cron) | Alerts when the watchdog's heartbeat stops, i.e. the watchdog or GPUServer died |
 | `check-all.sh` | both | Checks every script and Python file parses, runs `cargo test`, and checks the 40 GRPO test sets |
 
 On GPUServer, run each long-running script in its own tmux session, e.g.
@@ -151,6 +152,9 @@ No flags; everything is set with environment variables:
 | `THROUGHPUT_MIN_INTERVALS` | `3` | Checkpoint intervals (since the training process started) needed before judging throughput |
 | `QUIET_HOURS` | (empty) | e.g. `23-7`: in these hours only urgent and high alerts are pushed (all are logged) |
 | `RATE_LIMIT_SECS` | `1800` | The same alert is pushed at most once per this many seconds (urgent ones always) |
+| `HEARTBEAT_SSH` | (empty) | `user@host` (e.g. MonicaServer) to write a status line to every poll, for `heartbeat-check.sh`; needs key-based ssh |
+| `HEARTBEAT_FILE` | `.uaip_watchdog_heartbeat` | That file, relative to the remote home |
+| `HEARTBEAT_URL` | (empty) | Also or instead: a URL fetched every poll (healthchecks.io-style dead-man's switch) |
 | `AUTO_RESTART` | `true` | Relaunch `run-cycle.sh` when the cycle dies |
 | `MAX_RESTARTS` | `3` | ...at most this many times... |
 | `RESTART_WINDOW` | `3600` | ...within this many seconds, then give up (crash-loop guard) |
@@ -252,3 +256,35 @@ Runs every check in one go and exits 1 if any failed (each step prints `OK`, `FA
 | `--no-testsets` | Skip the test sets, the slowest step |
 
 A step whose tool is missing (`cargo`, `gcc`, `python3`) is reported as `SKIP`, not `FAIL`.
+
+## heartbeat-check.sh
+
+Runs from cron on another machine (MonicaServer), not on GPUServer: it reports what the watchdog
+can't, namely the watchdog or GPUServer itself dying. With `HEARTBEAT_SSH` set, the watchdog
+writes a status line to a file there every poll; this script reads it.
+
+| Last heartbeat | Push |
+|---|---|
+| Not updated for `STALE_MIN` minutes, not an exit | urgent: watchdog, GPUServer or the network is down |
+| `EXIT signal TERM` | high: killed, or GPUServer shut down or rebooted |
+| `EXIT signal INT` / `HUP` | low: stopped by hand (Ctrl+C, tmux session closed) |
+| Other `EXIT` (cycle complete, stopped on purpose, crash loop) | none: the watchdog already pushed it |
+| Fresh again after a "down" alert | low: heartbeat is back |
+
+Each state is pushed once. Install it once on MonicaServer (from the laptop):
+
+```bash
+scp scripts/heartbeat-check.sh MainServer:~/bin/heartbeat-check.sh
+ssh MainServer 'chmod +x ~/bin/heartbeat-check.sh && crontab -e'
+# add, with your ntfy topic:
+*/5 * * * * NTFY_TOPIC=my-secret-topic $HOME/bin/heartbeat-check.sh >> $HOME/heartbeat-check.log 2>&1
+```
+
+Then start the watchdog on GPUServer with `HEARTBEAT_SSH=<user>@<MonicaServer>` (GPUServer
+needs key-based ssh to it). `./heartbeat-check.sh --status` prints the last heartbeat and its age.
+
+| Env var | Default | Effect |
+|---|---|---|
+| `NTFY_TOPIC` | (empty) | ntfy.sh topic (the watchdog's); empty = print only |
+| `HEARTBEAT_FILE` | `~/.uaip_watchdog_heartbeat` | The file the watchdog writes |
+| `STALE_MIN` | `10` | Minutes without an update before it alerts (5 missed polls) |
