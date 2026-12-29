@@ -30,6 +30,23 @@ Don't return the rest of the file, a diff, or `...` placeholders.\n\
 - Change as little as needed. Keep the names and signatures. Don't change or add tests.\n\
 - You can add a new helper function or an import if the fix needs one.";
 
+/// Drop leading blank lines and trailing whitespace, keeping the first line's indentation: the
+/// same as `trim_blank_edges` in `ml/data/tensor-cs.py`, which every training row went through.
+/// A leading newline would merge with `### Code:\n` into a token Camilla never saw in training, and
+/// the first line's indentation is kept because it can be the bug itself.
+pub fn trim_blank_edges(text: &str) -> &str {
+    let mut rest = text;
+    while let Some(end) = rest.find('\n') {
+        let line = &rest[..end];
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        if !line.chars().all(|c| c == ' ' || c == '\t') {
+            break;
+        }
+        rest = &rest[end + 1..];
+    }
+    rest.trim_end()
+}
+
 fn section(label: &str, body: &str) -> String {
     format!("BEGIN {label}\n{body}\nEND {label}")
 }
@@ -69,7 +86,7 @@ pub fn build(style: PromptStyle, input: &PromptInput) -> ModelRequest {
                 system: None,
                 prompt: format!(
                     "### Code:\n{}\n\n### Question:\n{question}\n\n### Answer:\n",
-                    input.code.trim_end()
+                    trim_blank_edges(input.code)
                 ),
                 stop: vec!["### ".into()],
             }
@@ -146,6 +163,35 @@ mod tests {
         assert!(r.prompt.ends_with("\n\n### Answer:\n"));
         assert_eq!(r.stop, ["### "]);
         assert!(r.system.is_none());
+    }
+
+    #[test]
+    fn raw_prompts_trim_code_like_the_training_data() {
+        // the same inputs as tensor-cs.py's regex: blank lines (spaces, tabs, CRLF) go, indentation stays
+        assert_eq!(
+            trim_blank_edges("\n  \n\t\r\n    x = 1\ny = 2  \n\n"),
+            "    x = 1\ny = 2"
+        );
+        assert_eq!(trim_blank_edges("    x = 1\n"), "    x = 1");
+        assert_eq!(trim_blank_edges("  \n \t "), "");
+        let mut c = ctx();
+        c.code = "\n\n    return a - b\n".into();
+        let r = build(
+            PromptStyle::Raw,
+            &PromptInput {
+                task: "fix add",
+                ctx: &c,
+                code: &c.code,
+                problem: None,
+                user_feedback: None,
+            },
+        );
+        assert!(
+            r.prompt
+                .starts_with("### Code:\n    return a - b\n\n### Question:\n"),
+            "{}",
+            r.prompt
+        );
     }
 
     #[test]
